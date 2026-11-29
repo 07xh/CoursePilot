@@ -1701,6 +1701,24 @@
     "streamFailed": "连上网盘了，但没能拿到这个视频",
     "takenCount": "{{count}} 个已在课程里"
   },
+  "bilibiliOnline": {
+    "title": "B 站在线学习",
+    "hint": "打开 B 站播放，回来记录播放时间和笔记。笔记保存在当前设备。",
+    "menuHint": "播放 B 站原片，保留分 P 链接和时间戳笔记",
+    "link": "B 站视频长链接或 BV 号",
+    "name": "视频名称（选填）",
+    "saveVideo": "保存视频链接",
+    "saved": "已保存的视频",
+    "play": "打开 B 站",
+    "download": "下载并处理",
+    "time": "播放时间（分:秒或时:分:秒）",
+    "note": "笔记",
+    "saveNote": "保存笔记",
+    "loading": "正在读取在线笔记…",
+    "invalidLink": "请输入 B 站视频的完整地址或 BV 号。短链接请先在浏览器打开并复制视频页地址。",
+    "invalidTime": "请输入有效的播放时间，例如 07:10 或 01:02:03。",
+    "close": "关闭"
+  },
   "bilibiliImport": {
     "title": "下载网络视频",
     "linkLabel": "视频链接",

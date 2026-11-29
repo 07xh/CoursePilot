@@ -12,6 +12,9 @@ const {
   pickPersistedFileMock,
   pickDirectoryPathMock,
   isMobileMock,
+  getSettingMock,
+  setSettingMock,
+  openUrlMock,
 } = vi.hoisted(() => ({
   addLocalMock: vi.fn(),
   scanFolderMock: vi.fn(),
@@ -19,10 +22,14 @@ const {
   pickPersistedFileMock: vi.fn(),
   pickDirectoryPathMock: vi.fn(),
   isMobileMock: vi.fn(),
+  getSettingMock: vi.fn(),
+  setSettingMock: vi.fn(),
+  openUrlMock: vi.fn(),
 }));
 
 vi.mock("@/lib/ipc", () => ({
   ipc: {
+    settings: { get: getSettingMock, set: setSettingMock },
     videos: {
       addLocal: addLocalMock,
       scanFolder: scanFolderMock,
@@ -43,6 +50,7 @@ vi.mock("@/lib/platform", () => ({
   isIOS: () => false,
   isTablet: () => false,
 }));
+vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: openUrlMock }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
 
 function renderButton(onCreateFolder?: () => void) {
@@ -65,6 +73,9 @@ describe("ImportVideoButton", () => {
     pickPersistedFileMock.mockReset();
     pickDirectoryPathMock.mockReset();
     isMobileMock.mockReturnValue(true);
+    getSettingMock.mockReset().mockResolvedValue(null);
+    setSettingMock.mockReset().mockResolvedValue(undefined);
+    openUrlMock.mockReset().mockResolvedValue(undefined);
     addLocalMock.mockResolvedValue(undefined);
   });
 
@@ -106,6 +117,46 @@ describe("ImportVideoButton", () => {
 
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(trigger).toHaveFocus();
+  });
+
+  it("saves a Bilibili episode and opens timestamped notes online on mobile", async () => {
+    const url = "https://www.bilibili.com/video/BV1xx411c7mD?p=2";
+    const key = "bilibili_online_course_course-1";
+    setSettingMock.mockImplementation(async (_, value: string) => {
+      getSettingMock.mockResolvedValue(value);
+    });
+    renderButton();
+
+    async function openOnlineStudy() {
+      fireEvent.click(screen.getByRole("button", { name: "导入" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: /B 站在线学习/ }));
+      await screen.findByRole("dialog", { name: "B 站在线学习" });
+    }
+
+    await openOnlineStudy();
+    const input = await screen.findByLabelText("B 站视频长链接或 BV 号");
+    fireEvent.change(input, { target: { value: "https://bilibili.com.invalid/video/BV1xx411c7mD" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存视频链接" }));
+    expect(screen.getByText(/请输入 B 站视频的完整地址/)).toBeInTheDocument();
+    expect(setSettingMock).not.toHaveBeenCalled();
+
+    fireEvent.change(input, { target: { value: `${url}&spm_id_from=333.999&t=30` } });
+    fireEvent.click(screen.getByRole("button", { name: "保存视频链接" }));
+    const play = await screen.findByRole("button", { name: "打开 B 站" });
+    expect(screen.queryByRole("button", { name: "下载并处理" })).not.toBeInTheDocument();
+    fireEvent.click(play);
+    expect(openUrlMock).toHaveBeenLastCalledWith(url);
+    fireEvent.change(screen.getByLabelText("播放时间（分:秒或时:分:秒）"), { target: { value: "07:10" } });
+    fireEvent.change(screen.getByLabelText("笔记"), { target: { value: "从这一条线引投影" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存笔记" }));
+    expect(await screen.findByText("从这一条线引投影")).toBeInTheDocument();
+    expect(setSettingMock).toHaveBeenLastCalledWith(key, JSON.stringify([
+      { url, title: "BV1xx411c7mD", notes: [{ ms: 430000, text: "从这一条线引投影" }] },
+    ]));
+    fireEvent.click(screen.getByRole("button", { name: "关闭" }));
+    await openOnlineStudy();
+    fireEvent.click(await screen.findByRole("button", { name: "07:10" }));
+    expect(openUrlMock).toHaveBeenLastCalledWith(`${url}&t=430`);
   });
 
   it("hides the folder-import entry on mobile", () => {
