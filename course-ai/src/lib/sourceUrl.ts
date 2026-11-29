@@ -67,3 +67,15 @@ export function bilibiliVideoUrl(value: string): URL | null {
     return null;
   }
 }
+
+/** Parse the full URL or share text while keeping the start time separate from the video key. */
+export function bilibiliShare(value: string) {
+  const input = value.trim();
+  const sharedLink = input.match(/https?:\/\/[^\s<>"，。！？；、】）]+/)?.[0];
+  const url = bilibiliVideoUrl(sharedLink ?? input);
+  if (!url) return null;
+  const time = sharedLink ? new URL(sharedLink).searchParams.get("t") : null;
+  const startMs = time && /^\d{1,6}$/.test(time) ? Number(time) * 1000 : undefined;
+  const title = input.match(/^【([^】\r\n]+)】/)?.[1]?.trim();
+  return { url, startMs, title };
+}

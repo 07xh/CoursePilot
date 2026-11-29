@@ -134,29 +134,39 @@ describe("ImportVideoButton", () => {
     }
 
     await openOnlineStudy();
-    const input = await screen.findByLabelText("B 站视频长链接或 BV 号");
+    const input = await screen.findByLabelText("B 站分享文案、视频长链接或 BV 号");
     fireEvent.change(input, { target: { value: "https://bilibili.com.invalid/video/BV1xx411c7mD" } });
     fireEvent.click(screen.getByRole("button", { name: "保存视频链接" }));
     expect(screen.getByText(/请输入 B 站视频的完整地址/)).toBeInTheDocument();
     expect(setSettingMock).not.toHaveBeenCalled();
 
-    fireEvent.change(input, { target: { value: `${url}&spm_id_from=333.999&t=30` } });
+    fireEvent.change(input, { target: { value: `【组合体三视图】\n${url}&spm_id_from=333.999&t=30` } });
     fireEvent.click(screen.getByRole("button", { name: "保存视频链接" }));
-    const play = await screen.findByRole("button", { name: "打开 B 站" });
+    const play = await screen.findByRole("button", { name: "从 00:30 打开 B 站" });
     expect(screen.queryByRole("button", { name: "下载并处理" })).not.toBeInTheDocument();
     fireEvent.click(play);
-    expect(openUrlMock).toHaveBeenLastCalledWith(url);
+    expect(openUrlMock).toHaveBeenLastCalledWith(`${url}&t=30`);
     fireEvent.change(screen.getByLabelText("播放时间（分:秒或时:分:秒）"), { target: { value: "07:10" } });
     fireEvent.change(screen.getByLabelText("笔记"), { target: { value: "从这一条线引投影" } });
     fireEvent.click(screen.getByRole("button", { name: "保存笔记" }));
     expect(await screen.findByText("从这一条线引投影")).toBeInTheDocument();
     expect(setSettingMock).toHaveBeenLastCalledWith(key, JSON.stringify([
-      { url, title: "BV1xx411c7mD", notes: [{ ms: 430000, text: "从这一条线引投影" }] },
+      { url, title: "组合体三视图", startMs: 30000, notes: [{ ms: 430000, text: "从这一条线引投影" }] },
     ]));
     fireEvent.click(screen.getByRole("button", { name: "关闭" }));
     await openOnlineStudy();
     fireEvent.click(await screen.findByRole("button", { name: "07:10" }));
     expect(openUrlMock).toHaveBeenLastCalledWith(`${url}&t=430`);
+
+    fireEvent.click(screen.getByRole("button", { name: "编辑 07:10 的笔记" }));
+    expect(screen.getByLabelText("笔记")).toHaveValue("从这一条线引投影");
+    fireEvent.change(screen.getByLabelText("播放时间（分:秒或时:分:秒）"), { target: { value: "07:12" } });
+    fireEvent.change(screen.getByLabelText("笔记"), { target: { value: "从主视图引投影" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存修改" }));
+    expect(await screen.findByText("从主视图引投影")).toBeInTheDocument();
+    expect(screen.queryByText("从这一条线引投影")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "07:12" }));
+    expect(openUrlMock).toHaveBeenLastCalledWith(`${url}&t=432`);
   });
 
   it("hides the folder-import entry on mobile", () => {

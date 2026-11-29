@@ -1708,7 +1708,7 @@
     "title": "Study on Bilibili",
     "hint": "Play on Bilibili, then return here to save playback timestamps and notes on this device.",
     "menuHint": "Watch on Bilibili and save episode links and timestamped notes",
-    "link": "Bilibili video URL or BV ID",
+    "link": "Bilibili share text, video URL, or BV ID",
     "name": "Video name (optional)",
     "saveVideo": "Save video link",
     "saved": "Saved videos",
@@ -1720,7 +1720,12 @@
     "loading": "Loading online study notes…",
     "invalidLink": "Enter a full Bilibili video URL or BV ID. For a short link, open it first and copy the video page address.",
     "invalidTime": "Enter a valid playback time, such as 07:10 or 01:02:03.",
-    "close": "Close"
+    "close": "Close",
+    "playAt": "Open Bilibili at {{time}}",
+    "edit": "Edit",
+    "editAt": "Edit note at {{time}}",
+    "saveEdit": "Save changes",
+    "cancelEdit": "Cancel editing"
   },
   "bilibiliImport": {
     "title": "Download Online Video",

@@ -1,10 +1,11 @@
-import { useState, type FormEvent, type RefObject } from "react";
+import { useRef, useState, type FormEvent, type RefObject } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useTranslation } from "react-i18next";
 import { ipc } from "@/lib/ipc";
 import { parseTimestamp } from "@/lib/markdownToTiptap";
-import { bilibiliVideoUrl } from "@/lib/sourceUrl";
+import { bilibiliShare, bilibiliVideoUrl } from "@/lib/sourceUrl";
+import { formatMs } from "@/lib/time";
 import { Button } from "@/ui/button";
 import { Modal } from "@/ui/dialog";
 import { ErrorNote } from "@/ui/ErrorNote";
@@ -18,6 +19,7 @@ interface OnlineNote {
 interface OnlineVideo {
   url: string;
   title: string;
+  startMs?: number;
   notes: OnlineNote[];
 }
 
@@ -43,6 +45,8 @@ export function BilibiliOnlineDialog({
   const [selected, setSelected] = useState<string>();
   const [clock, setClock] = useState("");
   const [note, setNote] = useState("");
+  const noteInput = useRef<HTMLTextAreaElement>(null);
+  const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const [error, setError] = useState<string>();
   const saved = useQuery({
     queryKey,
@@ -59,19 +63,27 @@ export function BilibiliOnlineDialog({
     onSuccess: (_, next) => client.setQueryData(queryKey, next),
   });
 
+  function resetNote() {
+    setClock("");
+    setNote("");
+    setEditingIndex(null);
+  }
+
   async function saveVideo(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(undefined);
-    const url = bilibiliVideoUrl(link);
-    if (!url) {
+    const share = bilibiliShare(link);
+    if (!share) {
       setError(t("bilibiliOnline.invalidLink"));
       return;
     }
+    const { url, startMs } = share;
     const existing = videos.find((item) => item.url === url.href);
-    if (!existing || title.trim()) {
+    if (!existing || title.trim() || startMs !== undefined) {
       const entry: OnlineVideo = {
         url: url.href,
-        title: title.trim() || url.pathname.slice("/video/".length),
+        title: title.trim() || existing?.title || share.title || url.pathname.slice("/video/".length),
+        startMs: startMs ?? existing?.startMs,
         notes: existing?.notes ?? [],
       };
       try {
@@ -85,8 +97,7 @@ export function BilibiliOnlineDialog({
     setSelected(url.href);
     setLink("");
     setTitle("");
-    setClock("");
-    setNote("");
+    resetNote();
   }
 
   async function saveNote(event: FormEvent<HTMLFormElement>) {
@@ -101,13 +112,12 @@ export function BilibiliOnlineDialog({
       setError(t("bilibiliOnline.invalidTime"));
       return;
     }
+    const notes = [...video.notes];
+    notes[editingIndex ?? notes.length] = { ms, text: note.trim() };
+    notes.sort((a, b) => a.ms - b.ms);
     try {
-      await save.mutateAsync(videos.map((item) => item !== video ? item : {
-        ...item,
-        notes: [...item.notes, { ms, text: note.trim() }].sort((a, b) => a.ms - b.ms),
-      }));
-      setClock("");
-      setNote("");
+      await save.mutateAsync(videos.map((item) => item === video ? { ...item, notes } : item));
+      resetNote();
     } catch {
       // Keep the draft so the user can retry a failed save.
     }
@@ -117,7 +127,8 @@ export function BilibiliOnlineDialog({
     if (!video) return;
     const url = bilibiliVideoUrl(video.url);
     if (!url) return;
-    if (ms !== undefined) url.searchParams.set("t", String(Math.floor(ms / 1000)));
+    const startMs = ms ?? video.startMs;
+    if (startMs !== undefined) url.searchParams.set("t", String(Math.floor(startMs / 1000)));
     setError(undefined);
     void openUrl(url.href).catch((failure: unknown) => setError(String(failure)));
   }
@@ -140,7 +151,14 @@ export function BilibiliOnlineDialog({
             <form onSubmit={saveVideo} className="space-y-2">
               <label className="block text-sm">
                 {t("bilibiliOnline.link")}
-                <input className={inputClass} value={link} onChange={(event) => setLink(event.target.value)} autoCapitalize="off" autoCorrect="off" />
+                <textarea
+                  className={inputClass}
+                  rows={2}
+                  value={link}
+                  onChange={(event) => setLink(event.target.value)}
+                  autoCapitalize="off"
+                  autoCorrect="off"
+                />
               </label>
               <label className="block text-sm">
                 {t("bilibiliOnline.name")}
@@ -153,8 +171,7 @@ export function BilibiliOnlineDialog({
                 {t("bilibiliOnline.saved")}
                 <select className={inputClass} disabled={save.isPending} value={video.url} onChange={(event) => {
                   setSelected(event.target.value);
-                  setClock("");
-                  setNote("");
+                  resetNote();
                   setError(undefined);
                 }}>
                   {videos.map((item) => (
@@ -169,7 +186,11 @@ export function BilibiliOnlineDialog({
           {video && (
             <div className="min-w-0 space-y-3">
               <div className="flex flex-wrap gap-2">
-                <Button size="sm" onClick={() => play()}>{t("bilibiliOnline.play")}</Button>
+                <Button size="sm" onClick={() => play()}>
+                  {video.startMs
+                    ? t("bilibiliOnline.playAt", { time: formatMs(video.startMs) })
+                    : t("bilibiliOnline.play")}
+                </Button>
                 {onDownload && <Button size="sm" variant="outline" disabled={save.isPending} onClick={() => onDownload(video.url)}>{t("bilibiliOnline.download")}</Button>}
               </div>
               <form onSubmit={saveNote} className="space-y-2">
@@ -179,15 +200,40 @@ export function BilibiliOnlineDialog({
                 </label>
                 <label className="block text-sm">
                   {t("bilibiliOnline.note")}
-                  <textarea className={inputClass} rows={2} value={note} onChange={(event) => setNote(event.target.value)} />
+                  <textarea ref={noteInput} className={inputClass} rows={2} value={note} onChange={(event) => setNote(event.target.value)} />
                 </label>
-                <Button size="sm" type="submit" disabled={!note.trim() || save.isPending}>{t("bilibiliOnline.saveNote")}</Button>
+                <div className="flex flex-wrap gap-2">
+                  <Button size="sm" type="submit" disabled={!note.trim() || save.isPending}>
+                    {t(editingIndex === null ? "bilibiliOnline.saveNote" : "bilibiliOnline.saveEdit")}
+                  </Button>
+                  {editingIndex !== null && (
+                    <Button size="sm" type="button" variant="outline" disabled={save.isPending} onClick={resetNote}>
+                      {t("bilibiliOnline.cancelEdit")}
+                    </Button>
+                  )}
+                </div>
               </form>
               <ul className="space-y-2">
                 {video.notes.map((item, index) => (
                   <li key={index} className="flex items-start gap-2 text-sm">
                     <Timestamp ms={item.ms} onSeek={play} className="ca-touch-44 flex-none" />
-                    <span className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{item.text}</span>
+                    <span className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{item.text}</span>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="ca-touch-44"
+                      aria-label={t("bilibiliOnline.editAt", { time: formatMs(item.ms) })}
+                      disabled={save.isPending}
+                      onClick={() => {
+                        setEditingIndex(index);
+                        setClock(formatMs(item.ms));
+                        setNote(item.text);
+                        setError(undefined);
+                        noteInput.current?.focus();
+                      }}
+                    >
+                      {t("bilibiliOnline.edit")}
+                    </Button>
                   </li>
                 ))}
               </ul>
