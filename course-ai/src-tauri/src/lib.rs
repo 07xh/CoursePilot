@@ -183,9 +183,14 @@ pub fn run() {
             let _ = window.set_focus();
         }
     }));
-    // 应用内自动更新（只有桌面）。
+    // Fork 暂未配置自有 minisign 密钥对；默认构建不注册更新插件，也不会访问上游更新源。
+    // 只有 tauri.conf.json 公钥与 TAURI_SIGNING_PRIVATE_KEY 配对后，才设置构建变量启用。
     #[cfg(desktop)]
-    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    let builder = if crate::commands::app::updater_enabled() {
+        builder.plugin(tauri_plugin_updater::Builder::new().build())
+    } else {
+        builder
+    };
     builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())

@@ -150,7 +150,7 @@ function drawFooter(ctx: CanvasRenderingContext2D, top: number, x: number, width
   ctx.fillStyle = MUTED;
   ctx.fillText(labels.tagline, x + 48, iconY + 33);
   ctx.font = font(11);
-  const repo = "github.com/wansui976/CoursePilot";
+  const repo = "github.com/07xh/CoursePilot";
   ctx.fillText(repo, x + width - ctx.measureText(repo).width, iconY + 33);
 }
 

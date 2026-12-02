@@ -80,7 +80,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEUyMEUzMkJFQzBCOUUxOTcKUldTWDRibkF2aklPNHI5MGdpVDNXaXpBbmZHcFRxcnp3WThqdXVWSk8xRTNxV3daUkJiVTZNOFcK",
       "endpoints": [
-        "https://github.com/wansui976/CoursePilot/releases/latest/download/latest.json"
+        "https://github.com/07xh/CoursePilot/releases/latest/download/latest.json"
       ],
       "windows": {
         "installMode": "passive"

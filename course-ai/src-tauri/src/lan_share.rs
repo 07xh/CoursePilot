@@ -227,18 +227,16 @@ fn fingerprint(cert_der: &[u8]) -> String {
 /// 证书、私钥、口令：第一次打开时生成，之后一直用同一套（换了的话手机要等重新读到 lan.json）。
 async fn keys(db: &Db) -> AppResult<Keys> {
     let b64 = base64::engine::general_purpose::STANDARD;
-    let stored = (
-        get_setting(db, SETTING_CERT)
-            .await?
-            .and_then(|value| b64.decode(value).ok()),
-        get_setting(db, SETTING_KEY)
-            .await?
-            .and_then(|value| b64.decode(value).ok()),
-        get_setting(db, SETTING_TOKEN)
-            .await?
-            .filter(|value| value.len() >= 32),
-    );
-    if let (Some(cert_der), Some(key_der), Some(token)) = stored {
+    let cert_der = get_setting(db, SETTING_CERT)
+        .await?
+        .and_then(|value| b64.decode(value).ok());
+    let key_der = crate::llm::keychain::get_secret_required(db, SETTING_KEY)
+        .await?
+        .and_then(|value| b64.decode(value).ok());
+    let token = crate::llm::keychain::get_secret_required(db, SETTING_TOKEN)
+        .await?
+        .filter(|value| value.len() >= 32);
+    if let (Some(cert_der), Some(key_der), Some(token)) = (cert_der, key_der, token) {
         return Ok(Keys {
             cert_der,
             key_der,
@@ -256,9 +254,15 @@ async fn keys(db: &Db) -> AppResult<Keys> {
             uuid::Uuid::new_v4().simple()
         ),
     };
+    // 证书是公开材料，可留在设置表；私钥和口令必须写入系统钥匙串。
     set_setting(db, SETTING_CERT, &b64.encode(&keys.cert_der)).await?;
-    set_setting(db, SETTING_KEY, &b64.encode(&keys.key_der)).await?;
-    set_setting(db, SETTING_TOKEN, &keys.token).await?;
+    crate::llm::keychain::set_secret_required(
+        db,
+        SETTING_KEY,
+        &b64.encode(&keys.key_der),
+    )
+    .await?;
+    crate::llm::keychain::set_secret_required(db, SETTING_TOKEN, &keys.token).await?;
     Ok(keys)
 }
 
