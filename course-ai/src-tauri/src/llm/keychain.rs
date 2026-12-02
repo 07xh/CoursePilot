@@ -335,35 +335,32 @@ async fn read_required_secret(
     name: &str,
 ) -> AppResult<Option<String>> {
     let account = secret_setting(name);
-    match keyring.read(&account).await {
-        None => Err(required_keyring_error(name)),
-        Some(Some(value)) => {
-            set_setting(db, &account, "").await?;
-            set_setting(db, name, "").await?;
-            Ok(Some(value.trim().to_string()).filter(|value| !value.is_empty()))
-        }
-        Some(None) => {
-            // 兼容旧版：先迁移 secret_* 回退值，再迁移最早直接写入的同名设置。
-            let fallback = get_setting(db, &account)
-                .await?
-                .filter(|value| !value.trim().is_empty());
-            let fallback = match fallback {
-                Some(value) => Some(value),
-                None => get_setting(db, name)
-                    .await?
-                    .filter(|value| !value.trim().is_empty()),
-            };
-            let Some(value) = fallback.map(|value| value.trim().to_string()) else {
-                return Ok(None);
-            };
-            if !keyring.write(&account, &value).await {
-                return Err(required_keyring_error(name));
-            }
-            set_setting(db, &account, "").await?;
-            set_setting(db, name, "").await?;
-            Ok(Some(value))
-        }
+    let keyring_value = keyring
+        .read(&account)
+        .await
+        .ok_or_else(|| required_keyring_error(name))?;
+
+    // 与普通密钥存储保持一致：SQLite 回退值可能比钥匙串里的条目更新，优先迁移新值。
+    let fallback = get_setting(db, &account)
+        .await?
+        .filter(|value| !value.trim().is_empty());
+    let fallback = match fallback {
+        Some(value) => Some(value),
+        None => get_setting(db, name)
+            .await?
+            .filter(|value| !value.trim().is_empty()),
+    };
+    if let Some(value) = fallback.map(|value| value.trim().to_string()) {
+        write_required_secret(keyring, db, name, &value).await?;
+        return Ok(Some(value));
     }
+
+    if let Some(value) = keyring_value {
+        set_setting(db, &account, "").await?;
+        set_setting(db, name, "").await?;
+        return Ok(Some(value.trim().to_string()).filter(|value| !value.is_empty()));
+    }
+    Ok(None)
 }
 
 pub async fn set_secret(db: &Db, name: &str, value: &str) -> AppResult<()> {
@@ -633,6 +630,28 @@ mod tests {
         assert_eq!(keyring.entry("secret_lan_share_key"), Some("c2VjcmV0".into()));
         assert_eq!(get_setting(&db, "lan_share_key").await.unwrap(), Some(String::new()));
         assert_eq!(stored(&db, "secret_lan_share_key").await, None);
+    }
+
+    #[tokio::test]
+    async fn newer_database_fallback_wins_over_stale_keyring_value() {
+        let (_dir, db) = test_db().await;
+        let keyring = MemoryKeyring::default();
+        keyring.insert("secret_lan_share_token", "old-token");
+        set_setting(&db, "secret_lan_share_token", "new-token")
+            .await
+            .unwrap();
+
+        assert_eq!(
+            read_required_secret(&keyring, &db, "lan_share_token")
+                .await
+                .unwrap(),
+            Some("new-token".into())
+        );
+        assert_eq!(
+            keyring.entry("secret_lan_share_token"),
+            Some("new-token".into())
+        );
+        assert_eq!(stored(&db, "secret_lan_share_token").await, None);
     }
 
     #[tokio::test]
