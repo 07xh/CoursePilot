@@ -30,14 +30,15 @@ function parseOnlineVideos(value: string | null): OnlineVideo[] {
   try {
     const parsed: unknown = JSON.parse(value);
     if (!Array.isArray(parsed)) return [];
-    return parsed.flatMap((candidate): OnlineVideo[] => {
+    const candidates = parsed as unknown[];
+    return candidates.flatMap((candidate): OnlineVideo[] => {
       if (typeof candidate !== "object" || candidate === null || Array.isArray(candidate)) return [];
       const record = candidate as Record<string, unknown>;
       const url = typeof record.url === "string" ? bilibiliVideoUrl(record.url) : null;
       if (!url) return [];
 
-      const notes = Array.isArray(record.notes)
-        ? record.notes.flatMap((candidateNote): OnlineNote[] => {
+      const noteCandidates = Array.isArray(record.notes) ? (record.notes as unknown[]) : [];
+      const notes = noteCandidates.flatMap((candidateNote): OnlineNote[] => {
             if (typeof candidateNote !== "object" || candidateNote === null || Array.isArray(candidateNote)) return [];
             const note = candidateNote as Record<string, unknown>;
             if (
@@ -47,8 +48,7 @@ function parseOnlineVideos(value: string | null): OnlineVideo[] {
               typeof note.text !== "string"
             ) return [];
             return [{ ms: note.ms, text: note.text }];
-          })
-        : [];
+          });
       const startMs =
         typeof record.startMs === "number" && Number.isFinite(record.startMs) && record.startMs >= 0
           ? record.startMs
