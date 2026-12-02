@@ -170,7 +170,6 @@ describe("ImportVideoButton", () => {
     expect(openUrlMock).toHaveBeenLastCalledWith(`${url}&t=432`);
   });
 
-
   it.each(["{", "null", "{\"not\":\"an array\"}", '[{"url":"https://example.com/video/BV1xx411c7mD","title":null,"notes":null}]'])(
     "recovers from malformed saved online-study data (%s)",
     async (storedValue) => {
