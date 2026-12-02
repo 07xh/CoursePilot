@@ -18,6 +18,11 @@ const LEGACY_SECRET_KEYS: &[&str] = &[
     "lan_share_token",
 ];
 
+/// 局域网共享私钥与口令必须走 fail-closed 的系统钥匙串接口，不能使用带 SQLite 回退的通用密钥接口。
+fn requires_keyring_only(name: &str) -> bool {
+    matches!(name, "lan_share_key" | "lan_share_token")
+}
+
 /// 这个键是否装着凭证。
 ///
 /// 为什么需要它：设置页读写设置走的是一个**键名任意**的通用接口，而凭证就在同一张
@@ -102,7 +107,11 @@ pub async fn cmd_set_secret(
     name: String,
     value: String,
 ) -> AppResult<()> {
-    crate::llm::keychain::set_secret(&state.db, &name, &value).await
+    if requires_keyring_only(&name) {
+        crate::llm::keychain::set_secret_required(&state.db, &name, &value).await
+    } else {
+        crate::llm::keychain::set_secret(&state.db, &name, &value).await
+    }
 }
 
 /// 是否已配置某项敏感凭证：只回布尔、不回读明文，供设置页显示「已配置」。
@@ -126,6 +135,14 @@ mod tests {
         set_setting(&db, "x", "v1").await.unwrap();
         set_setting(&db, "x", "v2").await.unwrap();
         assert_eq!(get_setting(&db, "x").await.unwrap(), Some("v2".into()));
+    }
+
+    #[test]
+    fn lan_share_credentials_require_fail_closed_storage_through_secret_ipc() {
+        assert!(requires_keyring_only("lan_share_key"));
+        assert!(requires_keyring_only("lan_share_token"));
+        assert!(!requires_keyring_only("aliyun_ocr_access_key_secret"));
+        assert!(!requires_keyring_only("volcengine_asr_access_token"));
     }
 
     #[test]
