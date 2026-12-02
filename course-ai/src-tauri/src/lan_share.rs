@@ -224,6 +224,24 @@ fn fingerprint(cert_der: &[u8]) -> String {
         .collect()
 }
 
+/// 启动时尽早迁移旧版直接写入 SQLite 的局域网私钥与访问口令。
+/// 没有旧值时不要求系统钥匙串可用；有旧值但钥匙串不可用时保留旧值并返回错误。
+pub async fn migrate_legacy_credentials(db: &Db) -> AppResult<()> {
+    for name in [SETTING_KEY, SETTING_TOKEN] {
+        let fallback_key = format!("secret_{name}");
+        let has_fallback = get_setting(db, &fallback_key)
+            .await?
+            .is_some_and(|value| !value.trim().is_empty());
+        let has_legacy = get_setting(db, name)
+            .await?
+            .is_some_and(|value| !value.trim().is_empty());
+        if has_fallback || has_legacy {
+            let _ = crate::llm::keychain::get_secret_required(db, name).await?;
+        }
+    }
+    Ok(())
+}
+
 /// 证书、私钥、口令：第一次打开时生成，之后一直用同一套（换了的话手机要等重新读到 lan.json）。
 async fn keys(db: &Db) -> AppResult<Keys> {
     let b64 = base64::engine::general_purpose::STANDARD;

@@ -224,6 +224,11 @@ pub fn run() {
                         db_path.display()
                     )),
                 };
+                // 旧版本把局域网私钥和口令留在 SQLite；启动时迁移，避免它们继续进入新备份。
+                #[cfg(desktop)]
+                if let Err(error) = crate::lan_share::migrate_legacy_credentials(&db).await {
+                    tracing::warn!("migrate legacy LAN-share credentials to OS keyring failed: {error}");
+                }
                 crate::usage_log::attach_db(db.clone());
                 if let Err(error) = crate::usage_log::prune(&db).await {
                     tracing::warn!(%error, "清理一年前的大模型用量记录失败");
