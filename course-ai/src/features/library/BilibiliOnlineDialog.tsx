@@ -39,16 +39,16 @@ function parseOnlineVideos(value: string | null): OnlineVideo[] {
 
       const noteCandidates = Array.isArray(record.notes) ? (record.notes as unknown[]) : [];
       const notes = noteCandidates.flatMap((candidateNote): OnlineNote[] => {
-            if (typeof candidateNote !== "object" || candidateNote === null || Array.isArray(candidateNote)) return [];
-            const note = candidateNote as Record<string, unknown>;
-            if (
-              typeof note.ms !== "number" ||
-              !Number.isFinite(note.ms) ||
-              note.ms < 0 ||
-              typeof note.text !== "string"
-            ) return [];
-            return [{ ms: note.ms, text: note.text }];
-          });
+        if (typeof candidateNote !== "object" || candidateNote === null || Array.isArray(candidateNote)) return [];
+        const note = candidateNote as Record<string, unknown>;
+        if (
+          typeof note.ms !== "number" ||
+          !Number.isFinite(note.ms) ||
+          note.ms < 0 ||
+          typeof note.text !== "string"
+        ) return [];
+        return [{ ms: note.ms, text: note.text }];
+      });
       const startMs =
         typeof record.startMs === "number" && Number.isFinite(record.startMs) && record.startMs >= 0
           ? record.startMs
@@ -145,6 +145,8 @@ export function BilibiliOnlineDialog({
     setError(undefined);
     const label = clock.trim() || "0:00";
     const ms = parseTimestamp(label);
+    // parseTimestamp rejects seconds > 59 and the middle field > 59 in hh:mm:ss;
+    // mm:ss intentionally permits long-lecture minute counts above 59.
     const hasClockFormat = /^\d{1,3}:\d{2}(?::\d{2})?$/.test(label);
     const isZero = /^0+:00(?::00)?$/.test(label);
     if (!hasClockFormat || (!ms && !isZero)) {
