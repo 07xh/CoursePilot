@@ -195,7 +195,7 @@ pub async fn delete_course(db: &Db, id: String) -> AppResult<()> {
         .bind(online_notes_key)
         .execute(&mut *tx)
         .await?;
-    tx.commit().await?
+    tx.commit().await?;
     Ok(())
 }
 
