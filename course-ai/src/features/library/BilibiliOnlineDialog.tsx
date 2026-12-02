@@ -25,6 +25,45 @@ interface OnlineVideo {
 
 const inputClass = "w-full rounded-md border border-[var(--border-subtle)] bg-[var(--surface-input)] px-3 py-2 text-sm outline-none focus:border-[var(--focus-ring)]";
 
+function parseOnlineVideos(value: string | null): OnlineVideo[] {
+  if (!value) return [];
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.flatMap((candidate): OnlineVideo[] => {
+      if (typeof candidate !== "object" || candidate === null || Array.isArray(candidate)) return [];
+      const record = candidate as Record<string, unknown>;
+      const url = typeof record.url === "string" ? bilibiliVideoUrl(record.url) : null;
+      if (!url) return [];
+
+      const notes = Array.isArray(record.notes)
+        ? record.notes.flatMap((candidateNote): OnlineNote[] => {
+            if (typeof candidateNote !== "object" || candidateNote === null || Array.isArray(candidateNote)) return [];
+            const note = candidateNote as Record<string, unknown>;
+            if (
+              typeof note.ms !== "number" ||
+              !Number.isFinite(note.ms) ||
+              note.ms < 0 ||
+              typeof note.text !== "string"
+            ) return [];
+            return [{ ms: note.ms, text: note.text }];
+          })
+        : [];
+      const startMs =
+        typeof record.startMs === "number" && Number.isFinite(record.startMs) && record.startMs >= 0
+          ? record.startMs
+          : undefined;
+      const title =
+        typeof record.title === "string" && record.title.trim()
+          ? record.title.trim()
+          : url.pathname.slice("/video/".length);
+      return [{ url: url.href, title, startMs, notes }];
+    });
+  } catch {
+    return [];
+  }
+}
+
 export function BilibiliOnlineDialog({
   courseId,
   onClose,
@@ -52,7 +91,7 @@ export function BilibiliOnlineDialog({
     queryKey,
     queryFn: async (): Promise<OnlineVideo[]> => {
       const value = await ipc.settings.get(key);
-      return value ? JSON.parse(value) : [];
+      return parseOnlineVideos(value);
     },
   });
   const videos = saved.data ?? [];
@@ -160,6 +199,7 @@ export function BilibiliOnlineDialog({
                   autoCorrect="off"
                 />
               </label>
+              <p className="text-xs text-[var(--text-muted)]">{t("bilibiliOnline.linkHint")}</p>
               <label className="block text-sm">
                 {t("bilibiliOnline.name")}
                 <input className={inputClass} value={title} onChange={(event) => setTitle(event.target.value)} />
