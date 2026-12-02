@@ -135,6 +135,7 @@ describe("ImportVideoButton", () => {
 
     await openOnlineStudy();
     const input = await screen.findByLabelText("B 站分享文案、视频长链接或 BV 号");
+    expect(screen.getByText("暂不支持 b23.tv 短链自动展开。请先在浏览器打开短链，再复制 B 站视频页地址；也可以直接粘贴 BV 号。")).toBeInTheDocument();
     fireEvent.change(input, { target: { value: "https://bilibili.com.invalid/video/BV1xx411c7mD" } });
     fireEvent.click(screen.getByRole("button", { name: "保存视频链接" }));
     expect(screen.getByText(/请输入 B 站视频的完整地址/)).toBeInTheDocument();
@@ -167,6 +168,42 @@ describe("ImportVideoButton", () => {
     expect(screen.queryByText("从这一条线引投影")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "07:12" }));
     expect(openUrlMock).toHaveBeenLastCalledWith(`${url}&t=432`);
+  });
+
+
+  it.each(["{", "null", "{\"not\":\"an array\"}", '[{"url":"https://example.com/video/BV1xx411c7mD","title":null,"notes":null}]'])(
+    "recovers from malformed saved online-study data (%s)",
+    async (storedValue) => {
+      getSettingMock.mockResolvedValue(storedValue);
+      renderButton();
+      fireEvent.click(screen.getByRole("button", { name: "导入" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: /B 站在线学习/ }));
+      await screen.findByRole("dialog", { name: "B 站在线学习" });
+
+      expect(screen.getByLabelText("B 站分享文案、视频长链接或 BV 号")).toBeInTheDocument();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    },
+  );
+
+  it.each(["01:99", "01:60:00"])("rejects out-of-range timestamp %s", async (clock) => {
+    renderButton();
+    fireEvent.click(screen.getByRole("button", { name: "导入" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /B 站在线学习/ }));
+    await screen.findByRole("dialog", { name: "B 站在线学习" });
+
+    fireEvent.change(await screen.findByLabelText("B 站分享文案、视频长链接或 BV 号"), {
+      target: { value: "https://www.bilibili.com/video/BV1xx411c7mD" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "保存视频链接" }));
+    await screen.findByRole("button", { name: "打开 B 站" });
+
+    fireEvent.change(screen.getByLabelText("播放时间（分:秒或时:分:秒）"), { target: { value: clock } });
+    fireEvent.change(screen.getByLabelText("笔记"), { target: { value: "时间校验测试" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存笔记" }));
+
+    expect(await screen.findByText("请输入有效的播放时间，例如 07:10 或 01:02:03。")).toBeInTheDocument();
+    // 只写入了视频条目；无效时间没有写入笔记。
+    expect(setSettingMock).toHaveBeenCalledTimes(1);
   });
 
   it("hides the folder-import entry on mobile", () => {
