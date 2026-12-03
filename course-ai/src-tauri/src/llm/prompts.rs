@@ -63,7 +63,7 @@ pub fn chapters_request(model: &str, transcript: &str) -> ChatRequest {
 }
 
 pub fn notes_request(model: &str, transcript: &str) -> ChatRequest {
-    base(
+    let mut request = base(
         "notes",
         model,
         concat!(
@@ -86,7 +86,16 @@ pub fn notes_request(model: &str, transcript: &str) -> ChatRequest {
         ),
         transcript,
         "根据讲稿写笔记。",
-    )
+    );
+    // BiliLearn-AI 学科组织与教材式讲解规范进入生产 Prompt；
+    // CoursePilot 原有 Markdown 产物协议、时间戳约束和共享讲稿前缀保持不变。
+    if let Some(system) = request.system.as_mut() {
+        system.push_str("\n\n学科组织规范（按课程内容选择，不要强行套用）：\n");
+        system.push_str(crate::llm::bililearn_reuse::SUBJECT_STYLE_GUIDANCE);
+        system.push_str("\n\n");
+        system.push_str(crate::llm::bililearn_reuse::NOTE_QUALITY_GUIDANCE);
+    }
+    request
 }
 
 /// 助手把「整理成笔记」的请求落成一段可追加进视频笔记的 Markdown。
