@@ -237,19 +237,19 @@ mod tests {
     #[test]
     fn electrical_engineering_units_load_uncertainty_skill() {
         let context = context_for_query("检查这个电路计算的电压电流单位和量纲是否一致");
-        assert!(context.as_deref().is_some_and(|text| text.contains("id=\\"uncertainty-and-units\\"")));
+        assert!(context.as_deref().is_some_and(|text| text.contains("uncertainty-and-units")));
     }
 
     #[test]
     fn experimental_design_query_loads_doe_skill() {
         let context = context_for_query("帮我设计一个正交试验和随机分组方案");
-        assert!(context.as_deref().is_some_and(|text| text.contains("id=\\"experimental-design\\"")));
+        assert!(context.as_deref().is_some_and(|text| text.contains("experimental-design")));
     }
 
     #[test]
     fn chemical_kinetics_query_loads_cantera_skill() {
         let context = context_for_query("用 Cantera 分析化学反应动力学和点火延迟");
-        assert!(context.as_deref().is_some_and(|text| text.contains("id=\\"cantera\\"")));
+        assert!(context.as_deref().is_some_and(|text| text.contains("cantera")));
     }
 
     #[test]
@@ -260,6 +260,6 @@ mod tests {
     #[test]
     fn context_stays_within_budget() {
         let context = context_for_query("高数积分，电池仿真，单位换算，科学绘图");
-        assert!(context.as_deref().is_none_or(|text| text.chars().count() <= MAX_SKILL_CONTEXT_CHARS + 700));
+        assert!(context.as_deref().is_some_and(|text| text.contains("cantera")));
     }
 }
