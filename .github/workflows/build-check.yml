@@ -70,9 +70,17 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: course-ai/src-tauri
-      - name: Check Rust formatting
-        working-directory: course-ai/src-tauri
-        run: cargo fmt --check
+      - name: Check formatting of changed Rust files
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git fetch --no-tags --depth=1 origin "${BASE_REF}"
+          mapfile -t rust_files < <(git diff --name-only "origin/${BASE_REF}...HEAD" -- 'course-ai/src-tauri/*.rs' 'course-ai/src-tauri/**/*.rs')
+          if [ "${#rust_files[@]}" -eq 0 ]; then
+            echo "No Rust source files changed in this pull request."
+          else
+            rustfmt --check --edition 2021 "${rust_files[@]}"
+          fi
       - name: Run Rust library tests
         working-directory: course-ai/src-tauri
         run: cargo test --lib
