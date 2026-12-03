@@ -45,6 +45,8 @@
 .ca-rail {
   grid-column: 1;
   background: var(--bg-sidebar);
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
   border-right: 1px solid var(--line);
   display: flex;
   flex-direction: column;
@@ -77,8 +79,8 @@
 
 /* 当前页：中性底色 + 深色图标，不铺强调色（强调色留给每屏唯一的主操作）。 */
 .ca-rail .rail-btn.active {
-  background: var(--bg-sunken);
-  color: var(--text-1);
+  background: var(--accent-weak);
+  color: var(--accent-text);
 }
 
 .ca-rail .rail-sp {

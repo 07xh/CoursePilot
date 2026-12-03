@@ -8,12 +8,12 @@ export type AccentKey = "blue" | "purple" | "green" | "orange" | "red" | "custom
 const THEME_KEY = "course-ai-theme";
 const ACCENT_KEY = "course-ai-accent";
 const CUSTOM_ACCENT_KEY = "course-ai-custom-accent";
-const DEFAULT_ACCENT: AccentKey = "green";
+const DEFAULT_ACCENT: AccentKey = "blue";
 const DEFAULT_CUSTOM_ACCENT = "#0b6bcb";
 
 /** 强调色：accent 为基色、press 深一档；text/weak 用 color-mix 随明暗派生。
- *  默认是黑板绿（品牌色）。预设亮度压在白字仍有 4.8:1 以上的位置；按下态再深一档。
- *  dark：深色「黑板」主题下换成提亮的一档（配深色前景字）。custom = 用户通过系统色板任选。 */
+ *  默认是蓝色。深色主题可使用提亮的预设，前景色按背景对比度派生。
+ *  custom = 用户通过系统色板任选。 */
 export const ACCENTS: {
   key: AccentKey;
   i18nKey: string;
@@ -28,7 +28,13 @@ export const ACCENTS: {
     press: "#165641",
     dark: { accent: "#5cc49b", press: "#7ad3ae" },
   },
-  { key: "blue", i18nKey: "settings.appearance.accentBlue", accent: "#0b6bcb", press: "#0a5aab" },
+  {
+    key: "blue",
+    i18nKey: "settings.appearance.accentBlue",
+    accent: "#0071e3",
+    press: "#005bb5",
+    dark: { accent: "#0a84ff", press: "#409cff" },
+  },
   { key: "purple", i18nKey: "settings.appearance.accentPurple", accent: "#7c3aed", press: "#6d28d9" },
   { key: "orange", i18nKey: "settings.appearance.accentOrange", accent: "#c2410c", press: "#9a3412" },
   { key: "red", i18nKey: "settings.appearance.accentRed", accent: "#dc2626", press: "#b91c1c" },
@@ -74,11 +80,11 @@ function hasVisibleHeavyDom(): boolean {
   return false;
 }
 
-/** 与 globals.css 中 --surface-app 保持一致。覆盖层直接用常量，避免临时改 data-theme
+/** 与 tokens.css 中 --surface-app 保持一致。覆盖层直接用常量，避免临时改 data-theme
  *  触发整页重算/闪一下，也避免读到旧主题色导致「圆与背景同色看不见」。 */
 const SURFACE_APP: Record<EffectiveTheme, string> = {
-  light: "#fbfbfa",
-  dark: "#151a18",
+  light: "#f5f5f7",
+  dark: "#0d0d0f",
 };
 
 const CIRCLE_MS = 600;

@@ -442,7 +442,7 @@ button.ca-time:hover {
 }
 
 .ca-study-tabs {
-  gap: 22px;
+  gap: clamp(4px, calc((100% - 320px) / 4), 22px);
 }
 
 .ca-tab-count {

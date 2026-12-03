@@ -34,6 +34,7 @@
     "overview": "Overview",
     "transcript": "Transcript",
     "notes": "Notes",
+    "slides": "Slides",
     "more": "More"
   },
   "pipelineProgress": {
@@ -2373,7 +2374,7 @@
     "workbench": {
       "tabs": {
         "title": "Your study materials live here",
-        "body": "Once processing finishes, the overview, transcript and notes appear here; quizzes, slides and mind maps are under More."
+        "body": "Once processing finishes, the overview, transcript and notes appear here. Open the Slides tab for slides or More for quizzes and mind maps."
       },
       "notes": {
         "title": "Press {{key}} to take a note",

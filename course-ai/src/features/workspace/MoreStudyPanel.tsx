@@ -5,9 +5,6 @@ import { TextSkeleton } from "@/ui/skeleton";
 const QuizPanel = lazy(() =>
   import("./QuizPanel").then((module) => ({ default: module.QuizPanel })),
 );
-const SlidesPanel = lazy(() =>
-  import("./SlidesPanel").then((module) => ({ default: module.SlidesPanel })),
-);
 const MindmapPanel = lazy(() =>
   import("./MindmapPanel").then((module) => ({ default: module.MindmapPanel })),
 );
@@ -23,11 +20,10 @@ const CommentsPanel = lazy(() =>
   import("./CommentsPanel").then((module) => ({ default: module.CommentsPanel })),
 );
 
-type MoreView = "quiz" | "slides" | "mindmap" | "clips" | "search" | "comments";
+type MoreView = "quiz" | "mindmap" | "clips" | "search" | "comments";
 
 const MORE_VIEW_KEYS: MoreView[] = [
   "quiz",
-  "slides",
   "mindmap",
   "clips",
   "search",
@@ -93,7 +89,6 @@ export function MoreStudyPanel({
           }
         >
           {view === "quiz" && <QuizPanel videoId={videoId} />}
-          {view === "slides" && <SlidesPanel videoId={videoId} />}
           {view === "mindmap" && <MindmapPanel videoId={videoId} />}
           {view === "clips" && <ClipsPanel videoId={videoId} />}
           {view === "search" && (
