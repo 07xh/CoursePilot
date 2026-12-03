@@ -6,7 +6,7 @@
 
 use serde::Serialize;
 
-const MAX_SKILL_CONTEXT_CHARS: usize = 24_000;
+const MAX_SKILL_CONTEXT_CHARS: usize = 36_000;
 const MAX_SELECTED_SKILLS: usize = 2;
 
 #[derive(Debug, Clone, Serialize)]
@@ -166,6 +166,34 @@ static SKILLS: &[Skill] = &[
     },
 ];
 
+/// Load one focused upstream reference alongside its parent Skill when the query
+/// clearly identifies a subdomain. The reference remains source-pinned and bounded.
+fn reference_for_query(skill_id: &str, query: &str) -> Option<(&'static str, &'static str)> {
+    match skill_id {
+        "sympy" if ["矩阵", "线性代数", "特征值", "行列式", "matrix", "eigen"].iter().any(|term| query.contains(term)) =>
+            Some(("Matrices and Linear Algebra", include_str!("../../skills/k-dense/sympy/references/matrices-linear-algebra.md"))),
+        "sympy" if ["物理", "力学", "向量", "mechanics", "physics"].iter().any(|term| query.contains(term)) =>
+            Some(("Physics and Mechanics", include_str!("../../skills/k-dense/sympy/references/physics-mechanics.md"))),
+        "sympy" if ["数论", "几何", "组合数学", "统计", "number theory", "geometry"].iter().any(|term| query.contains(term)) =>
+            Some(("Advanced Topics", include_str!("../../skills/k-dense/sympy/references/advanced-topics.md"))),
+        "sympy" if ["代码生成", "生成 python", "latex", "代码"].iter().any(|term| query.contains(term)) =>
+            Some(("Code Generation and Printing", include_str!("../../skills/k-dense/sympy/references/code-generation-printing.md"))),
+        "sympy" =>
+            Some(("Core Capabilities", include_str!("../../skills/k-dense/sympy/references/core-capabilities.md"))),
+        "uncertainty-and-units" if ["不确定度", "测量误差", "误差传播", "gum", "monte carlo"].iter().any(|term| query.contains(term)) =>
+            Some(("GUM Methodology", include_str!("../../skills/k-dense/uncertainty-and-units/references/gum-methodology.md"))),
+        "uncertainty-and-units" if ["单位", "量纲", "电压", "电流", "单位换算", "pint"].iter().any(|term| query.contains(term)) =>
+            Some(("Pint Recipes", include_str!("../../skills/k-dense/uncertainty-and-units/references/pint-recipes.md"))),
+        "uncertainty-and-units" if ["合理", "数量级", "物理上", "plausibility"].iter().any(|term| query.contains(term)) =>
+            Some(("Plausibility Scales", include_str!("../../skills/k-dense/uncertainty-and-units/references/plausibility-scales.md"))),
+        "uncertainty-and-units" if ["有效数字", "报告", "舍入", "reporting"].iter().any(|term| query.contains(term)) =>
+            Some(("Reporting Rules", include_str!("../../skills/k-dense/uncertainty-and-units/references/reporting-rules.md"))),
+        "uncertainty-and-units" if ["相关性", "协方差", "correlation"].iter().any(|term| query.contains(term)) =>
+            Some(("Uncertainties Recipes", include_str!("../../skills/k-dense/uncertainty-and-units/references/uncertainties-recipes.md"))),
+        _ => None,
+    }
+}
+
 /// Return the strongest matching skill references for one query.
 /// Unknown/general queries return None and do not add prompt tokens.
 pub fn context_for_query(query: &str) -> Option<String> {
@@ -194,10 +222,13 @@ pub fn context_for_query(query: &str) -> Option<String> {
         if selected >= MAX_SELECTED_SKILLS {
             break;
         }
-        let section = format!(
-            "\n\n<scientific_skill id=\"{}\" source=\"{}\">\n{}\n</scientific_skill>",
+        let mut section = format!(
+            "\n\n<scientific_skill id=\\"{}\\" source=\\"{}\\">\n{}\n</scientific_skill>",
             skill.info.id, skill.info.source, skill.content
         );
+        if let Some((reference_title, reference)) = reference_for_query(skill.info.id, &normalized) {
+            section.push_str(&format!("\n\n### Upstream reference: {reference_title}\n{reference}"));
+        }
         if output.chars().count() + section.chars().count() > MAX_SKILL_CONTEXT_CHARS {
             continue;
         }
