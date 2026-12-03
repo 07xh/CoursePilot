@@ -1,111 +1,29 @@
-name: macOS Release
+name: macOS Phase 1 Preview
 
 on:
-  push:
-    tags:
-      - "v*"
   workflow_dispatch:
-    inputs:
-      tag:
-        description: Existing release tag to upload macOS assets to
-        required: true
-        default: v0.1.1
-      arch:
-        description: 要编的架构（给已发布的版本补包时只选缺的那个，别把已有的包重编覆盖掉）
-        type: choice
-        default: all
-        options:
-          - all
-          - aarch64
-          - x64
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  # 先建好 release（带 .github/release-notes/<tag>.md 的说明），再开始漫长的构建：
-  # 两个架构的构建、Windows 那边的 tauri-action 发现 release 已存在就只上传资产，不会抢着创建。
-  create-release:
-    name: Create or update release
-    runs-on: ubuntu-latest
-    outputs:
-      tag: ${{ steps.tag.outputs.tag }}
-      matrix: ${{ steps.matrix.outputs.matrix }}
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Resolve release tag
-        id: tag
-        shell: bash
-        run: |
-          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
-            tag="${{ inputs.tag }}"
-          else
-            tag="${GITHUB_REF_NAME%%+*}"
-          fi
-          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-
-      # 两个架构都在对应的原生机器上编：sidecar 脚本按 rustc 的 host 取 ffmpeg、sherpa-onnx，
-      # 产物能在构建机上直接跑一遍自检。DMG 文件名自带架构（aarch64 / x64），上传不会互相覆盖。
-      - name: Pick architectures
-        id: matrix
-        env:
-          ARCH: ${{ inputs.arch || 'all' }}
-        shell: bash
-        run: |
-          all='[{"arch":"aarch64","runner":"macos-15"},{"arch":"x64","runner":"macos-15-intel"}]'
-          if [[ "$ARCH" == "all" ]]; then
-            matrix="$all"
-          else
-            matrix="$(jq -c --arg arch "$ARCH" 'map(select(.arch == $arch))' <<<"$all")"
-          fi
-          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
-
-      - name: Create or update release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        shell: bash
-        run: |
-          notes=".github/release-notes/${RELEASE_TAG}.md"
-          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            if [[ -f "$notes" ]]; then
-              gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --notes-file "$notes"
-            fi
-          elif [[ -f "$notes" ]]; then
-            gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
-              --title "CoursePilot ${RELEASE_TAG}" --notes-file "$notes" --verify-tag
-          else
-            gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
-              --title "CoursePilot ${RELEASE_TAG}" --generate-notes --verify-tag
-          fi
-
   build-macos:
-    name: Build macOS DMG (${{ matrix.arch }})
-    needs: create-release
+    name: Build macOS preview (${{ matrix.arch }})
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.create-release.outputs.matrix) }}
+        include:
+          - arch: aarch64
+            runner: macos-15
+          - arch: x64
+            runner: macos-15-intel
     runs-on: ${{ matrix.runner }}
-    env:
-      RELEASE_TAG: ${{ needs.create-release.outputs.tag }}
-
     steps:
-      # 手动给旧版本补包时，应用代码取那个 tag，补出来的包和当初发布的是同一份代码；
-      # 构建脚本仍取这次运行的提交（.github/ci 下）：旧 tag 上的脚本可能还不认新加的架构。
-      - name: Checkout release tag
+      - name: Checkout Phase 1 source
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
-
-      - name: Checkout build scripts
-        uses: actions/checkout@v4
-        with:
-          path: .github/ci
-          sparse-checkout: .github/scripts
+          ref: c51c4d702b1d387c7fb8fc1baf780e27fda96c01
+          persist-credentials: false
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -135,42 +53,19 @@ jobs:
           path: |
             course-ai/src-tauri/binaries/llama-server-*
             course-ai/src-tauri/binaries/.llama-server-*.tag
-          key: llama-server-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/ci/.github/scripts/prepare-macos-sidecars.sh') }}
+          key: llama-server-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/scripts/prepare-macos-sidecars.sh') }}
 
       - name: Prepare macOS sidecars
-        run: ./.github/ci/.github/scripts/prepare-macos-sidecars.sh
+        run: ./.github/scripts/prepare-macos-sidecars.sh
 
-      - name: Build macOS bundles
+      - name: Build macOS DMG
         working-directory: course-ai
-        env:
-          # 应用内自动更新：给 .app.tar.gz 签名（公钥在 tauri.conf.json 的 plugins.updater）。
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        # 更新包只在发布时出（Build Check 没有私钥）。
-        run: pnpm tauri build --bundles app,dmg --config '{"bundle":{"createUpdaterArtifacts":true}}'
+        run: pnpm tauri build --ci --bundles dmg
 
-      - name: Upload macOS DMG to release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh release upload "$RELEASE_TAG" \
-            course-ai/src-tauri/target/release/bundle/dmg/course-ai_*.dmg \
-            --clobber \
-            --repo "$GITHUB_REPOSITORY"
-
-      # 两个架构的更新包同名（course-ai.app.tar.gz），带上版本和架构再传，免得互相覆盖。
-      - name: Upload updater bundle
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          version="${RELEASE_TAG#v}"
-          dir=course-ai/src-tauri/target/release/bundle/macos
-          name="course-ai_${version}_${{ matrix.arch }}.app.tar.gz"
-          cp "$dir/course-ai.app.tar.gz" "$name"
-          cp "$dir/course-ai.app.tar.gz.sig" "$name.sig"
-          gh release upload "$RELEASE_TAG" "$name" "$name.sig" --clobber --repo "$GITHUB_REPOSITORY"
-
-      - name: Update latest.json
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python3 .github/ci/.github/scripts/updater-manifest.py "$RELEASE_TAG"
+      - name: Upload preview DMG
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-preview-${{ matrix.arch }}
+          path: course-ai/src-tauri/target/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+          retention-days: 7
