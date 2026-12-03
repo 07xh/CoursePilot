@@ -235,6 +235,24 @@ mod tests {
     }
 
     #[test]
+    fn electrical_engineering_units_load_uncertainty_skill() {
+        let context = context_for_query("检查这个电路计算的电压电流单位和量纲是否一致");
+        assert!(context.as_deref().is_some_and(|text| text.contains("id=\\"uncertainty-and-units\\"")));
+    }
+
+    #[test]
+    fn experimental_design_query_loads_doe_skill() {
+        let context = context_for_query("帮我设计一个正交试验和随机分组方案");
+        assert!(context.as_deref().is_some_and(|text| text.contains("id=\\"experimental-design\\"")));
+    }
+
+    #[test]
+    fn chemical_kinetics_query_loads_cantera_skill() {
+        let context = context_for_query("用 Cantera 分析化学反应动力学和点火延迟");
+        assert!(context.as_deref().is_some_and(|text| text.contains("id=\\"cantera\\"")));
+    }
+
+    #[test]
     fn general_chat_does_not_load_skills() {
         assert!(context_for_query("你好，今天怎么样").is_none());
     }
