@@ -102,6 +102,9 @@
 ## 6. 本轮执行状态
 
 - 已完成：目标仓库基线、四个上游项目的许可证/目录/关键文件审查、当前功能重复与缺口判定。
-- 已完成：在独立分支记录本审查报告。
-- 未完成：收藏夹功能代码、Knowledge Gateway/MCP、浏览器桥接代码迁移。
-- 未执行：本地构建、真机测试和完整自动化测试。本报告不得作为“已集成/已验收”的证明。
+- 已完成：B站收藏夹读取与导入第一版，位于 `feature/bilibili-favorites-import`，Draft PR：[#12](https://github.com/07xh/CoursePilot/pull/12)。
+- 已实现：读取当前账号收藏夹列表、按 `has_more` 完整分页、过滤失效/非视频资源、展开多 P、复用现有下载队列、字幕设置、目标课程重复过滤及中英文 UI。
+- 已添加：收藏夹 API 解析单元测试与 React 导入流程测试。
+- 尚未实现：收藏夹分页读取过程的主动取消/断点续读、后台周期同步、外部 Knowledge Gateway/MCP、MARGIN companion bridge。
+- 验收状态：首次 Build Check 的前端 TypeScript 检查和 ESLint 已通过；Vitest 首轮发现一处测试文本匹配断言问题，已修正。最新完整 Build Check 仍待确认；Windows/Android/iOS 原生构建和 Rust 测试未全部通过前，不得标记为可用。
+- 未合并 `main`，未发布安装包，也未进行真实账号收藏夹端到端验收。
