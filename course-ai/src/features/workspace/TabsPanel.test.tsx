@@ -19,6 +19,9 @@ const transcriptPanel = vi.fn(() => <div>文稿内容</div>);
 vi.mock("./TranscriptPanel", () => ({
   TranscriptPanel: () => transcriptPanel(),
 }));
+vi.mock("./SlidesPanel", () => ({
+  SlidesPanel: () => <div>课件内容</div>,
+}));
 vi.mock("./MoreStudyPanel", () => ({
   MoreStudyPanel: () => <div>更多内容</div>,
 }));
@@ -57,9 +60,9 @@ describe("TabsPanel", () => {
   it("exposes the flattened primary learning tasks", async () => {
     renderPanel();
     await screen.findByText("概览内容");
-    // 徽标在空数据下不出声，纯标签文字保持原样。练习已收进「更多」，一级只剩 4 个。
+    // 徽标在空数据下不出声，纯标签文字保持原样。
     expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(
-      ["概览", "文稿", "笔记", "更多"],
+      ["概览", "文稿", "笔记", "课件", "更多"],
     );
   });
 
@@ -83,7 +86,7 @@ describe("TabsPanel", () => {
     expect(tabs[2].querySelector(".rounded-full")).toBeNull();
   });
 
-  it("switches tabs with number keys 1-4", async () => {
+  it("switches tabs by visible order and ignores out-of-range number keys", async () => {
     renderPanel();
     await screen.findByText("概览内容");
 
@@ -94,13 +97,18 @@ describe("TabsPanel", () => {
     );
 
     fireEvent.keyDown(document.body, { key: "4" });
+    expect(screen.getByRole("tab", { name: "课件" })).toHaveAttribute(
+      "data-state",
+      "active",
+    );
+
+    fireEvent.keyDown(document.body, { key: "5" });
     expect(screen.getByRole("tab", { name: "更多" })).toHaveAttribute(
       "data-state",
       "active",
     );
 
-    // 练习并入更多后 5 已不是有效档位，保持当前 tab 不动。
-    fireEvent.keyDown(document.body, { key: "5" });
+    fireEvent.keyDown(document.body, { key: "6" });
     expect(screen.getByRole("tab", { name: "更多" })).toHaveAttribute(
       "data-state",
       "active",
@@ -143,6 +151,7 @@ describe("TabsPanel", () => {
     expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
       "概览",
       "文稿",
+      "课件",
       "更多",
     ]);
     expect(await screen.findByText("概览内容")).toBeVisible();

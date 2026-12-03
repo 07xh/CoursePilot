@@ -35,8 +35,8 @@ export type BackgroundTask = TaskMeta & {
 
 /** 学习面板里能直达的位置。 */
 export type StudyTarget =
-  | { tab: "overview" | "transcript" | "notes" }
-  | { tab: "more"; moreView: "quiz" | "slides" | "mindmap" };
+  | { tab: "overview" | "transcript" | "notes" | "slides" }
+  | { tab: "more"; moreView: "quiz" | "mindmap" };
 
 /** useMutation 的 meta：`meta: taskMeta("summary", { videoId })`。 */
 export function taskMeta(kind: TaskKind, scope: { videoId?: string; courseId?: string }) {
@@ -64,7 +64,7 @@ export function studyTargetFor(kind: TaskKind): StudyTarget | null {
     case "slides-extract":
     case "slides-ocr":
     case "handout":
-      return { tab: "more", moreView: "slides" };
+      return { tab: "slides" };
     case "concepts-analyze":
     case "concepts-summarize":
     case "review-book":

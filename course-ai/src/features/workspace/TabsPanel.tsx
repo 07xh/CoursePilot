@@ -25,6 +25,9 @@ const NotesPanel = lazy(() =>
 const TranscriptPanel = lazy(() =>
   import("./TranscriptPanel").then((m) => ({ default: m.TranscriptPanel })),
 );
+const SlidesPanel = lazy(() =>
+  import("./SlidesPanel").then((m) => ({ default: m.SlidesPanel })),
+);
 const MoreStudyPanel = lazy(() =>
   import("./MoreStudyPanel").then((m) => ({ default: m.MoreStudyPanel })),
 );
@@ -35,6 +38,7 @@ const TAB_KEYS: Exclude<StudyTab, "quiz">[] = [
   "overview",
   "transcript",
   "notes",
+  "slides",
   "more",
 ];
 type Tab = Exclude<StudyTab, "quiz">;
@@ -113,10 +117,10 @@ function VideoTabsPanel({
         ? "more"
         : (restored.activeTab as Tab | null) ?? "overview",
   );
-  // 「更多」里的二级视图请求（题目 / 导图 / 课件）：面板可能是刚被这条请求拉起来的，
+  // 「更多」里的二级视图请求（题目 / 导图）：面板可能是刚被这条请求拉起来的，
   // 那时 MoreStudyPanel 还没挂载、收不到事件，所以把落点当作 prop 传下去（nonce 用于重复请求）。
   const [moreViewRequest, setMoreViewRequest] = useState<{
-    view: "quiz" | "slides" | "mindmap";
+    view: "quiz" | "mindmap";
     nonce: number;
   } | null>(() =>
     initialRequest?.target.tab === "more"
@@ -185,7 +189,7 @@ function VideoTabsPanel({
     [videoId, split, changeTab],
   );
 
-  // 数字键 1-4 直接切 tab（播放器快捷键不占数字键，无冲突）。
+  // 数字键按可见页签的顺序切换，播放器快捷键不占数字键。
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
@@ -219,6 +223,11 @@ function VideoTabsPanel({
       // 量不到（面板被隐藏、测试环境没有布局）就保持原样，别把线收成 0 宽再长回来。
       if (!active || active.offsetWidth === 0) return;
       const next = { x: active.offsetLeft, w: active.offsetWidth };
+      if (next.x < strip.scrollLeft) {
+        strip.scrollLeft = next.x;
+      } else if (next.x + next.w > strip.scrollLeft + strip.clientWidth) {
+        strip.scrollLeft = next.x + next.w - strip.clientWidth;
+      }
       setInk((current) => (current && current.x === next.x && current.w === next.w ? current : next));
     };
     measure();
@@ -236,6 +245,7 @@ function VideoTabsPanel({
       node: <TranscriptPanel videoId={videoId} subtitleMissing={subtitleMissing} />,
     },
     { tab: "notes", node: <NotesPanel videoId={videoId} /> },
+    { tab: "slides", node: <SlidesPanel videoId={videoId} /> },
     {
       tab: "more",
       node: (
@@ -255,8 +265,7 @@ function VideoTabsPanel({
       data-study-tab={shownTab}
       className="flex h-full flex-col bg-[var(--surface-panel)] text-[var(--text-normal)]"
     >
-      {/* 分段控件：macOS 式凹槽轨道 + 选中丸，取代下划线 tab。面板拖窄时轨道横向
-          滚动；核心任务保持一级可见，低频资料统一收进「更多」。 */}
+      {/* 面板过窄时允许横向滚动，选中的页签会随下划线一起移入可见区域。 */}
       <TabsList className="ca-study-tabs-band block">
         <div
           ref={tabStripRef}

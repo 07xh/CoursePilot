@@ -1,9 +1,9 @@
 /* 设计令牌：Tailwind @theme、浅色 :root 与深色主题变量。 */
 
 @theme {
-  --color-background: #151a18;
+  --color-background: #0d0d0f;
   --color-foreground: oklch(0.985 0 0);
-  --color-primary: #1d6b52;
+  --color-primary: #0071e3;
   --color-primary-foreground: var(--on-accent);
   --color-muted: oklch(0.25 0.01 256);
   --color-border: rgb(255 255 255 / 0.1);
@@ -11,13 +11,12 @@
 
   /* 圆角单一刻度：让 Tailwind 的 rounded-md/lg/xl 对齐设计 token --r-sm/md/lg。
      收紧一档（工具感，参考 Linear / Zotero）：大圆角 + 软阴影是模板化界面的标志。 */
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 8px;
-  --radius-xl: 12px;
-  /* 2xl / 3xl 也收进同一刻度：对话气泡、对话框等不再是 16px+ 的大圆角。 */
-  --radius-2xl: 12px;
-  --radius-3xl: 14px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 14px;
+  --radius-2xl: 16px;
+  --radius-3xl: 20px;
 }
 
 /* 浅色「纸」与深色「黑板」两套主题（设计语言：板书与荧光笔，设计系统见 CLAUDE.md）。
@@ -28,8 +27,9 @@
 
   /* 界面用无衬线，读的内容和标题用衬线，时间与数字用等宽。字体文件随应用打包（main.tsx）。
      中文落到系统字体：macOS/iOS 苹方与宋体，Windows 雅黑，Android 思源。 */
-  --font-app: "Instrument Sans Variable", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
-    "Noto Sans SC", "Noto Sans CJK SC", BlinkMacSystemFont, -apple-system, system-ui, sans-serif;
+  --font-app: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display",
+    "PingFang SC", "Hiragino Sans GB", "Instrument Sans Variable", "Microsoft YaHei",
+    "Noto Sans SC", system-ui, sans-serif;
   --font-display: "Newsreader Variable", "Songti SC", "STSong", "Source Han Serif SC",
     "Noto Serif CJK SC", "Noto Serif SC", "Iowan Old Style", Georgia, var(--font-app);
   --font-reading: "Newsreader Variable", "Songti SC", "STSong", "Source Han Serif SC",
@@ -37,20 +37,20 @@
     var(--font-app);
   --font-mono: "JetBrains Mono Variable", "SF Mono", ui-monospace, Menlo, monospace;
 
-  --surface-app: #fbfbfa;
-  --surface-rail: #f6f7f5;
-  --surface-sidebar: #f6f7f5;
+  --surface-app: #f5f5f7;
+  --surface-rail: rgb(245 245 247 / 0.84);
+  --surface-sidebar: rgb(245 245 247 / 0.84);
   --surface-panel: #ffffff;
-  --surface-header: #fbfbfa;
+  --surface-header: rgb(245 245 247 / 0.82);
   --surface-card: #ffffff;
-  --surface-card-hover: #f1f2ef;
-  --surface-card-active: #e9f1ec;
+  --surface-card-hover: #f2f2f7;
+  --surface-card-active: #e8f3ff;
   --surface-input: #ffffff;
   /* 视频舞台两种主题都是暗的。 */
-  --surface-stage: #0d100f;
-  --surface-stage-overlay: rgb(13 16 15 / 0.78);
-  --surface-stage-scrim: rgb(13 16 15 / 0.24);
-  --surface-titlebar: #f6f7f5;
+  --surface-stage: #0d0e11;
+  --surface-stage-overlay: rgb(13 14 17 / 0.78);
+  --surface-stage-scrim: rgb(13 14 17 / 0.24);
+  --surface-titlebar: rgb(245 245 247 / 0.84);
 
   /* 黑板与粉笔：课程封面、视频舞台、AI 板书、费曼复述。两种主题相同。 */
   --board: #17211c;
@@ -84,26 +84,25 @@
   --chalk-dim: rgb(238 242 236 / 0.2);
   --stage-err: #ff8a7f;
 
-  --border-subtle: #e4e6e2;
-  --border-faint: #eeefec;
-  --border-strong: #d3d6d1;
-  --border-control: #8a918c;
-  --border-titlebar: rgb(16 24 20 / 0.06);
+  --border-subtle: #e5e5ea;
+  --border-faint: #efeff4;
+  --border-strong: #d1d1d6;
+  --border-control: #8e8e93;
+  --border-titlebar: rgb(0 0 0 / 0.06);
 
-  /* 四级墨色在所有底色上都不低于 4.5:1。 */
-  --text-strong: #1b1f1d;
-  --text-normal: #3f4642;
-  --text-muted: #5f6762;
-  --text-faint: #656d68;
+  /* Apple HIG 四级中性字色（在浅色底上满足 4.5:1 对比度）。 */
+  --text-strong: #1d1d1f;
+  --text-normal: #3a3a3c;
+  --text-muted: #636366;
+  --text-faint: #6e6e73;
 
-  /* 焦点环固定蓝色，和黑板绿、荧光黄都区分开。 */
-  --focus-ring: #2a66c4;
+  --focus-ring: #0071e3;
   --on-accent: #ffffff;
   --on-accent-press: #ffffff;
 
-  --accent-weak: #e8f2ed;
-  --accent-weak-2: #d6e9df;
-  --accent-text: #1a6a50;
+  --accent-weak: #e8f3ff;
+  --accent-weak-2: #d2e7ff;
+  --accent-text: #0066cc;
 
   /* 荧光笔：黄色只表示「课上的某个时刻」——时间戳、当前句、高亮、播放头。 */
   --marker: rgb(255 214 10 / 0.42);
@@ -112,16 +111,16 @@
   --marker-ink: #5c4a00;
   --video-accent: #ffd60a;
 
-  --status-ok: #1f7a4d;
+  --status-ok: #1b7a38;
   --on-status-ok: #ffffff;
-  --status-ok-bg: #e7f4ec;
-  --status-warn: #9a5b00;
-  --status-warn-bg: #fbf1dc;
-  --status-err: #c0362c;
+  --status-ok-bg: #e9f7ed;
+  --status-warn: #9a5700;
+  --status-warn-bg: #fff4e0;
+  --status-err: #d70015;
   --on-status-err: #ffffff;
-  --status-err-bg: #fcebe9;
-  --status-info: #2f62b8;
-  --status-info-bg: #e9effb;
+  --status-err-bg: #ffebee;
+  --status-info: #0066cc;
+  --status-info-bg: #e8f3ff;
 
   /* 标签色板：实色给色点/色条（≥3:1），bg + text 给标签文字（≥4.9:1）。键名与后端 COURSE_COLORS 一致，另加 gray。 */
   --tag-gray: #8a918c; --tag-gray-bg: #eef0ed; --tag-gray-text: #4f5752;
@@ -177,11 +176,11 @@
   --grain-bg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.06 0 0 0 0 0.09 0 0 0 0 0.08 0 0 0 0.05 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 
   /* 名字刻意不叫 --shadow-sm：Tailwind v4 在 @theme 里有同名变量。 */
-  --shadow-raise: 0 0 0 1px rgb(16 24 20 / 0.05), 0 1px 2px rgb(16 24 20 / 0.08);
-  --shadow-card: 0 1px 2px rgb(16 24 20 / 0.04);
-  --shadow-card-hover: 0 2px 10px -2px rgb(16 24 20 / 0.08);
-  --shadow-pop: 0 0 0 1px rgb(16 24 20 / 0.06), 0 4px 8px rgb(16 24 20 / 0.05),
-    0 18px 44px -10px rgb(16 24 20 / 0.2);
+  --shadow-raise: 0 0 0 0.5px rgb(0 0 0 / 0.06), 0 1px 3px rgb(0 0 0 / 0.08);
+  --shadow-card: 0 2px 12px rgb(0 0 0 / 0.04), 0 0.5px 1.5px rgb(0 0 0 / 0.04);
+  --shadow-card-hover: 0 8px 24px rgb(0 0 0 / 0.07), 0 1px 3px rgb(0 0 0 / 0.04);
+  --shadow-pop: 0 0 0 0.5px rgb(0 0 0 / 0.08), 0 12px 36px rgb(0 0 0 / 0.14),
+    0 2px 8px rgb(0 0 0 / 0.06);
 }
 /* Android 的 WebView 不按名字认系统字体：「Noto Serif CJK SC」写了也找不到，标题里的中文
    掉回无衬线，和英文衬线混在一起。系统带了中文衬线时只有通用的 serif 能取到它，
@@ -197,34 +196,34 @@
 [data-theme="dark"] {
   color-scheme: dark;
 
-  --surface-app: #151a18;
-  --surface-rail: #191f1c;
-  --surface-sidebar: #191f1c;
-  --surface-panel: #1d2420;
-  --surface-header: #151a18;
-  --surface-card: #1b221e;
-  --surface-card-hover: #242c28;
-  --surface-card-active: #1f3a2f;
-  --surface-input: #1b221e;
+  --surface-app: #0d0d0f;
+  --surface-rail: rgb(22 22 24 / 0.86);
+  --surface-sidebar: rgb(22 22 24 / 0.86);
+  --surface-panel: #1c1c1e;
+  --surface-header: rgb(22 22 24 / 0.84);
+  --surface-card: #1c1c1e;
+  --surface-card-hover: #2c2c2e;
+  --surface-card-active: #132842;
+  --surface-input: #1c1c1e;
   --surface-stage: #000000;
-  --surface-titlebar: #191f1c;
+  --surface-titlebar: rgb(22 22 24 / 0.86);
 
-  --border-subtle: #2f3833;
-  --border-faint: #262e2a;
-  --border-strong: #3f4a44;
-  --border-control: #6b7871;
-  --border-titlebar: rgb(255 255 255 / 0.06);
+  --border-subtle: #2c2c2e;
+  --border-faint: #242426;
+  --border-strong: #3a3a3c;
+  --border-control: #76767b;
+  --border-titlebar: rgb(255 255 255 / 0.08);
 
-  --text-strong: #edf1ee;
-  --text-normal: #c3cbc6;
-  --text-muted: #9aa49e;
-  --text-faint: #8d9791;
+  --text-strong: #f5f5f7;
+  --text-normal: #d1d1d6;
+  --text-muted: #a1a1a6;
+  --text-faint: #8e8e93;
 
-  --focus-ring: #86b2ff;
+  --focus-ring: #409cff;
 
-  --accent-weak: #1f3a2f;
-  --accent-weak-2: #27493b;
-  --accent-text: #6fd0a8;
+  --accent-weak: #132842;
+  --accent-weak-2: #1a375c;
+  --accent-text: #409cff;
 
   --marker: rgb(255 214 10 / 0.26);
   --marker-weak: rgb(255 214 10 / 0.14);

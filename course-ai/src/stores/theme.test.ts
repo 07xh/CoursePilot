@@ -399,9 +399,17 @@ describe("accent presets", () => {
     expect(useTheme.getState().accent).toBe("green");
   });
 
-  it("defaults to chalkboard green when nothing (or something unknown) was saved", () => {
-    localStorage.setItem("course-ai-accent", "neon");
+  it.each([null, "neon"])("uses the Apple blue palette when the saved accent is %s", (saved) => {
+    localStorage.removeItem("course-ai-accent");
+    if (saved !== null) localStorage.setItem("course-ai-accent", saved);
     useTheme.getState().sync();
-    expect(useTheme.getState().accent).toBe("green");
+    const { accent } = useTheme.getState();
+    expect(accent).toBe("blue");
+    expect(accentVars(accent, "light")["--accent"]).toBe("#0071e3");
+    const dark = accentVars(accent, "dark");
+    expect(dark["--accent"]).toBe("#0a84ff");
+    expect(dark["--accent-press"]).toBe("#409cff");
+    expect(contrastRatio(dark["--on-accent"], dark["--accent"])).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(dark["--on-accent-press"], dark["--accent-press"])).toBeGreaterThanOrEqual(4.5);
   });
 });
