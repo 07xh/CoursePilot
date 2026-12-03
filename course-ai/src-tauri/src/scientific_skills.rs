@@ -94,6 +94,76 @@ static SKILLS: &[Skill] = &[
         keywords: &["科学绘图", "数据可视化", "画图", "绘图", "曲线图", "误差棒", "实验数据图", "图表", "matplotlib", "seaborn", "plotly", "visualization", "plot"],
         content: include_str!("../../skills/k-dense/scientific-visualization/SKILL.md"),
     },
+    Skill {
+        info: ScientificSkillInfo {
+            id: "experimental-design",
+            title: "Experimental Design — DOE and study design",
+            domains: &["experimental design", "statistics", "laboratory"],
+            source: "K-Dense Scientific Agent Skills v2.72.0 / skills/experimental-design/SKILL.md",
+        },
+        keywords: &["实验设计", "正交试验", "析因设计", "随机分组", "对照组", "重复测量", "样本量设计", "响应面", "doe", "factorial design", "randomization"],
+        content: include_str!("../../skills/k-dense/experimental-design/SKILL.md"),
+    },
+    Skill {
+        info: ScientificSkillInfo {
+            id: "statsmodels",
+            title: "statsmodels — statistical modeling",
+            domains: &["statistics", "regression", "time series"],
+            source: "K-Dense Scientific Agent Skills v2.72.0 / skills/statsmodels/SKILL.md",
+        },
+        keywords: &["统计分析", "回归分析", "线性回归", "逻辑回归", "方差分析", "时间序列", "显著性检验", "假设检验", "statsmodels", "regression", "anova", "arima"],
+        content: include_str!("../../skills/k-dense/statsmodels/SKILL.md"),
+    },
+    Skill {
+        info: ScientificSkillInfo {
+            id: "matplotlib",
+            title: "Matplotlib — plotting and visualization",
+            domains: &["plotting", "data visualization"],
+            source: "K-Dense Scientific Agent Skills v2.72.0 / skills/matplotlib/SKILL.md",
+        },
+        keywords: &["matplotlib", "画图", "绘图", "绘制曲线", "函数图像", "散点图", "柱状图", "直方图", "数据图", "plot", "chart"],
+        content: include_str!("../../skills/k-dense/matplotlib/SKILL.md"),
+    },
+    Skill {
+        info: ScientificSkillInfo {
+            id: "cantera",
+            title: "Cantera — chemical kinetics and reactors",
+            domains: &["chemistry", "thermodynamics", "reaction kinetics"],
+            source: "K-Dense Scientific Agent Skills v2.72.0 / skills/cantera/SKILL.md",
+        },
+        keywords: &["化学反应", "化学动力学", "反应速率", "燃烧", "热化学", "反应器", "点火延迟", "cantera", "kinetics", "combustion"],
+        content: include_str!("../../skills/k-dense/cantera/SKILL.md"),
+    },
+    Skill {
+        info: ScientificSkillInfo {
+            id: "pymatgen",
+            title: "pymatgen — materials science",
+            domains: &["materials science", "solid state chemistry"],
+            source: "K-Dense Scientific Agent Skills v2.72.0 / skills/pymatgen/SKILL.md",
+        },
+        keywords: &["材料科学", "晶体结构", "晶格", "材料计算", "相图", "固体物理", "pymatgen", "crystal structure", "phase diagram"],
+        content: include_str!("../../skills/k-dense/pymatgen/SKILL.md"),
+    },
+    Skill {
+        info: ScientificSkillInfo {
+            id: "qutip",
+            title: "QuTiP — quantum system simulation",
+            domains: &["physics", "quantum mechanics"],
+            source: "K-Dense Scientific Agent Skills v2.72.0 / skills/qutip/SKILL.md",
+        },
+        keywords: &["量子力学", "量子系统", "量子态", "薛定谔", "哈密顿量", "量子动力学", "qutip", "quantum mechanics", "hamiltonian"],
+        content: include_str!("../../skills/k-dense/qutip/SKILL.md"),
+    },
+    Skill {
+        info: ScientificSkillInfo {
+            id: "pymoo",
+            title: "pymoo — optimization algorithms",
+            domains: &["optimization", "operations research", "engineering"],
+            source: "K-Dense Scientific Agent Skills v2.72.0 / skills/pymoo/SKILL.md",
+        },
+        keywords: &["优化算法", "最优化", "多目标优化", "约束优化", "遗传算法", "帕累托", "运筹优化", "pymoo", "optimization", "pareto"],
+        content: include_str!("../../skills/k-dense/pymoo/SKILL.md"),
+    },
 ];
 
 /// Return the strongest matching skill references for one query.
