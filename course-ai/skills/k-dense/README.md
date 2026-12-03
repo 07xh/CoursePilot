@@ -24,7 +24,7 @@ as Course AI-specific prompts.
 | simpy | Discrete-event simulation and reproducible process/queue models. |
 | pybamm | Battery modeling and electrochemical simulation for electrical engineering. |
 | qiskit | Quantum computing concepts, circuits and simulation for advanced electives. |
-| scientific-visualization | Scientific plot design, uncertainty display, accessible figures and export validation. |
+| scientific-visualization | Scientific plot design, uncertainty display, accessible figures and export validation. |\n| experimental-design | DOE, randomization, blocking, factorial and response-surface study design. |\n| statsmodels | Regression, statistical models, inference and time-series analysis. |\n| matplotlib | Scientific plotting and figure customization. |\n| cantera | Chemical kinetics, reactor models and combustion simulations. |\n| pymatgen | Crystal structures, phase diagrams and materials data workflows. |\n| qutip | Quantum-state and open quantum-system simulation. |\n| pymoo | Single- and multi-objective engineering optimization. |
 
 ## Integration boundary
 
