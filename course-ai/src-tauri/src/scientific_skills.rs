@@ -223,7 +223,7 @@ pub fn context_for_query(query: &str) -> Option<String> {
             break;
         }
         let mut section = format!(
-            "\n\n<scientific_skill id=\\"{}\\" source=\\"{}\\">\n{}\n</scientific_skill>",
+            "\n\n<scientific_skill id=\"{}\" source=\"{}\">\n{}\n</scientific_skill>",
             skill.info.id, skill.info.source, skill.content
         );
         if let Some((reference_title, reference)) = reference_for_query(skill.info.id, &normalized) {
