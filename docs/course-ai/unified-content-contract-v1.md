@@ -1,0 +1,51 @@
+# Unified Course Content Contract v1
+
+Status: foundation contract; not yet wired into persistence or UI.
+
+## Why this boundary exists
+
+CoursePilot already has working, specialized paths for local/Bilibili media, audio transcription, subtitle handling, slide extraction/OCR, handouts, RAG, notes, concepts, quizzes, and review. These capabilities should not be reimplemented for every new source.
+
+The current processing orchestrator is still centered on a `Video` row. The next generalization step is therefore not to create a second AI pipeline, but to normalize source-specific imports into a stable content contract and route shared processors by modality.
+
+## Contract layers
+
+1. **Source adapter** — resolves platform/local identity and imports bytes or metadata. Examples: `bilibili`, `youtube`, `local_file`, `pdf`.
+2. **Content asset** — one course-owned source object with a stable `asset_id`, modality, title, source descriptor, and optional content hash.
+3. **Content unit** — text-bearing output with a typed kind and source location. Transcript/subtitle units can carry time ranges; slide/document units can carry page numbers; both may carry a section path.
+4. **Evidence reference** — a pointer from generated answers and study artifacts back to a source unit and its original location.
+
+The Rust types live in `pipeline/content_model.rs`. They are versioned and serde-compatible. Validation rejects unsupported contract versions, empty identities/text, invalid time ranges, and zero-based page numbers.
+
+## Shared processing graph
+
+```text
+source adapter
+   -> ContentAsset
+   -> modality router
+       -> audio: ASR / subtitle normalization
+       -> video: frame & slide extraction / OCR
+       -> document: page extraction / OCR
+       -> text: normalization
+   -> ContentUnit[]
+   -> shared RAG / concept extraction / notes / quiz / review
+   -> EvidenceRef[] in generated answers
+```
+
+Source adapters must not own summarization, question generation, RAG, or review logic. Those remain shared course capabilities.
+
+## Migration constraints
+
+- This PR adds only a typed contract and unit tests. It does not migrate the existing `videos`, `transcripts`, or `slides` tables.
+- Existing Tauri commands and UI remain unchanged.
+- No source is treated as successfully processed merely because it was normalized.
+- A later persistence migration must be additive, preserve existing video IDs and data, and include an idempotent backfill.
+- A later pipeline router must declare supported capabilities per platform; unsupported stages are skipped explicitly, not reported as successful.
+- Evidence must retain time/page provenance. A generated explanation without a resolvable source reference must not be presented as cited.
+
+## Acceptance for this foundation
+
+- Stable JSON round-trip for the asset contract.
+- Validation for source identity, text units, time ranges, and page numbers.
+- Unit tests pass on Linux, Windows, and Android/iOS-compatible Rust targets.
+- No runtime dependency or database migration is introduced.
