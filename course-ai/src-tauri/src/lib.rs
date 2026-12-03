@@ -15,6 +15,7 @@ pub mod mobile_files;
 pub mod pipeline;
 pub mod quark;
 pub mod sidecar;
+pub mod scientific_skills;
 pub mod storage;
 pub mod sync;
 mod usage_log;
