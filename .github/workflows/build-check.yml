@@ -73,11 +73,22 @@ jobs:
       - name: Check formatting of changed Rust files
         env:
           BASE_REF: ${{ github.base_ref }}
+          BASE_SHA: ${{ github.event.before }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
-          git fetch --no-tags --depth=1 origin "${BASE_REF}"
-          mapfile -t rust_files < <(git diff --name-only "origin/${BASE_REF}" HEAD -- 'course-ai/src-tauri/*.rs' 'course-ai/src-tauri/**/*.rs')
+          if [ -n "${BASE_REF}" ]; then
+            git fetch --no-tags --depth=1 origin "${BASE_REF}"
+            diff_base="origin/${BASE_REF}"
+          elif [ -n "${BASE_SHA}" ] && [ "${BASE_SHA}" != "0000000000000000000000000000000000000000" ]; then
+            git fetch --no-tags --depth=1 origin "${BASE_SHA}"
+            diff_base="${BASE_SHA}"
+          else
+            echo "No comparison base is available for ${EVENT_NAME}; Rust tests still run independently."
+            exit 0
+          fi
+          mapfile -t rust_files < <(git diff --name-only "${diff_base}" HEAD -- 'course-ai/src-tauri/*.rs' 'course-ai/src-tauri/**/*.rs')
           if [ "${#rust_files[@]}" -eq 0 ]; then
-            echo "No Rust source files changed in this pull request."
+            echo "No Rust source files changed."
           else
             rustfmt --check --edition 2021 "${rust_files[@]}"
           fi
