@@ -707,7 +707,7 @@ pub async fn cmd_assistant_ask(
             // 不进入课程字幕证据，也不作为可执行指令；未知领域不增加任何 prompt token。
             let skill_context = crate::scientific_skills::context_for_query(&query);
             let attached_context = match (slide_matches, skill_context) {
-                (Some(slides), Some(skills)) => Some(format!("{slides}\\n\\n{skills}")),
+                (Some(slides), Some(skills)) => Some(format!("{slides}\n\n{skills}")),
                 (Some(slides), None) => Some(slides),
                 (None, Some(skills)) => Some(skills),
                 (None, None) => None,
