@@ -457,6 +457,26 @@ mod tests {
     }
 
     #[test]
+    fn notes_prompt_includes_bililearn_subject_and_teaching_guidance() {
+        let req = notes_request("m", "[00:01] 课程内容");
+        let system = req.system.unwrap();
+
+        for required in [
+            "数理类",
+            "计算机类",
+            "英语",
+            "定理/公式推导（分步）",
+            "方法选择依据",
+            "不得为了结构完整而编造内容",
+        ] {
+            assert!(system.contains(required), "notes prompt should include {required}");
+        }
+        // BiliLearn 的教材结构是指导而非强制目录：不能为了填满模板而补造未讲内容。
+        assert!(system.contains("不要强行套用"));
+        assert!(system.contains("只写视频真讲过的"));
+    }
+
+    #[test]
     fn quiz_prompt_would_rather_skip_than_pad() {
         let req = quiz_request("m", "[00:01] 讲了两个易混概念", "recall", "");
         let user = &req.messages[0].content;
