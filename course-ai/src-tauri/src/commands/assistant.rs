@@ -703,7 +703,16 @@ pub async fn cmd_assistant_ask(
                     line
                 }
             });
-            if let Some(line) = context_message(line, slide_matches) {
+            // 按当前问题按需选择第三方科学工作流知识。资料作为界面上下文附在本轮，
+            // 不进入课程字幕证据，也不作为可执行指令；未知领域不增加任何 prompt token。
+            let skill_context = crate::scientific_skills::context_for_query(&query);
+            let attached_context = match (slide_matches, skill_context) {
+                (Some(slides), Some(skills)) => Some(format!("{slides}\\n\\n{skills}")),
+                (Some(slides), None) => Some(slides),
+                (None, Some(skills)) => Some(skills),
+                (None, None) => None,
+            };
+            if let Some(line) = context_message(line, attached_context) {
                 messages.push(ChatMessage::user(line));
             }
             messages.push(ChatMessage::user_with_images(&query, images));
