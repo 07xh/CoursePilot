@@ -50,10 +50,16 @@ pub fn document_pages_to_snapshot(
 
     let mut units = Vec::new();
     let mut seen_unit_ids = std::collections::HashSet::new();
+    let mut seen_pages = std::collections::HashSet::new();
 
     for (page_index, page) in pages.iter().enumerate() {
         if page.page_number == Some(0) {
             return Err("document page numbers are one-based".to_owned());
+        }
+        if let Some(number) = page.page_number {
+            if !seen_pages.insert(number) {
+                return Err("duplicate document page number".into());
+            }
         }
         let mut section_path: Vec<String> = Vec::new();
         let mut paragraph = Vec::new();
@@ -152,6 +158,9 @@ fn markdown_heading(line: &str) -> Option<(usize, String)> {
     if level == 0 || level > 6 {
         return None;
     }
+    if !trimmed[level..].starts_with(char::is_whitespace) {
+        return None;
+    }
     let heading = trimmed[level..].trim();
     if heading.is_empty() {
         return None;
@@ -239,6 +248,20 @@ mod tests {
             " ", "course-1", "Handout", "pdf", None, &[],
         );
         assert!(empty_id.is_err());
+    }
+
+    #[test]
+    fn duplicate_blank_pages_are_rejected_and_hashtags_are_preserved() {
+        let duplicate = [
+            ExtractedDocumentPage { page_number: Some(1), text: String::new() },
+            ExtractedDocumentPage { page_number: Some(1), text: "Body".into() },
+        ];
+        assert!(document_pages_to_snapshot("a", "c", "Title", "pdf", None, &duplicate).is_err());
+        let snapshot = document_pages_to_snapshot(
+            "a", "c", "Title", "markdown", None,
+            &[ExtractedDocumentPage { page_number: None, text: "#hashtag".into() }],
+        ).unwrap();
+        assert_eq!(snapshot.units[0].text, "#hashtag");
     }
 
     #[test]
