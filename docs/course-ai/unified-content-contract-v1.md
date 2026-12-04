@@ -66,3 +66,8 @@ The first adapter now maps the current `Video` and `TranscriptSegment` Rust mode
 
 
 The adapter is covered by deterministic unit tests for source normalization, stable IDs, ordering, timestamp provenance, and invalid-input rejection. The next adapter can target slide OCR or PDF text using the same asset/unit/evidence contract.
+
+## Snapshot and evidence integrity
+
+The in-memory `ContentSnapshot` groups one validated asset with its normalized units. It enforces asset ownership and unique unit IDs. A citation can be created only by resolving an existing unit through `evidence_for_unit`; `resolve_evidence` rejects unknown units, cross-asset pointers, and time/page locations that differ from the stored source unit. This prevents a consumer from turning a fabricated timestamp or page number into a valid-looking citation.
+
