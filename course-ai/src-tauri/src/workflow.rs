@@ -79,6 +79,25 @@ pub fn stage_spec(stage_id: &str) -> Option<&'static StageSpec> {
     PIPELINE_STAGES.iter().find(|stage| stage.id == stage_id)
 }
 
+/// Whether all prerequisites for a stage are settled. Both successful
+/// completion and intentional skip/cancellation satisfy a dependency; failure,
+/// running, pending, and missing prerequisites do not.
+pub fn dependencies_satisfied(
+    stage_id: &str,
+    statuses: &HashMap<String, StageStatus>,
+) -> bool {
+    let Some(stage) = stage_spec(stage_id) else {
+        return false;
+    };
+    stage.dependencies.iter().all(|dependency| {
+        statuses
+            .get(*dependency)
+            .copied()
+            .map(StageStatus::satisfies_dependency)
+            .unwrap_or(false)
+    })
+}
+
 /// Return pending stages whose prerequisites have all completed or been
 /// intentionally canceled. A missing or failed prerequisite blocks the stage.
 pub fn ready_stages(statuses: &HashMap<String, StageStatus>) -> Vec<&'static str> {
@@ -86,13 +105,7 @@ pub fn ready_stages(statuses: &HashMap<String, StageStatus>) -> Vec<&'static str
         .iter()
         .filter(|stage| {
             matches!(statuses.get(stage.id).copied(), None | Some(StageStatus::Pending))
-                && stage.dependencies.iter().all(|dependency| {
-                    statuses
-                        .get(*dependency)
-                        .copied()
-                        .map(StageStatus::satisfies_dependency)
-                        .unwrap_or(false)
-                })
+                && dependencies_satisfied(stage.id, statuses)
         })
         .map(|stage| stage.id)
         .collect()
@@ -158,6 +171,21 @@ mod tests {
                 vec!["mindmap"],
             ]
         );
+    }
+
+    #[test]
+    fn dependency_guard_accepts_done_and_intentionally_canceled_prerequisites() {
+        let mut statuses = HashMap::new();
+        statuses.insert("crop".to_owned(), StageStatus::Done);
+        assert!(dependencies_satisfied("audio", &statuses));
+        statuses.insert("audio".to_owned(), StageStatus::Canceled);
+        assert!(dependencies_satisfied("asr", &statuses));
+        statuses.insert("slides".to_owned(), StageStatus::Done);
+        statuses.insert("slides_ocr".to_owned(), StageStatus::Canceled);
+        assert!(dependencies_satisfied("chapters", &statuses));
+        statuses.insert("audio".to_owned(), StageStatus::Failed);
+        assert!(!dependencies_satisfied("asr", &statuses));
+        assert!(!dependencies_satisfied("unknown-stage", &statuses));
     }
 
     #[test]
