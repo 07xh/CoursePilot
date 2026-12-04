@@ -1,0 +1,509 @@
+/* ============================================================================
+ * MARGIN 表面材质、Smooth Shadows、液态玻璃胶囊与触感交互层
+ * 借鉴 jiuyang5354/bilibili-margin 的编辑式视觉语言，无缝融入 CoursePilot 令牌体系。
+ * 严格遵守 globals.test.ts 约束：
+ * - 不声明 --shadow-xs/sm/md/lg（避让 Tailwind v4 @theme 保留名），改用 --margin-sh-*
+ * - 所有前景色使用 --accent-text 而非 --accent
+ * - 暗色 --shadow-* 全量保留 inset 顶部微高光
+ * - 所有 @keyframes 仅操作 transform / opacity / clip-path / visibility
+ * ============================================================================ */
+
+:root {
+  /* MARGIN 暖纸白画布与平滑 4 档 6 层软阴影 + 0.5px 发丝环 */
+  --margin-hair: 1px;
+  --margin-shadow-rgb: 24 22 20;
+  --margin-ring: 0 0 0 var(--margin-hair) rgb(0 0 0 / 0.06);
+  --margin-sh-xs:
+    0 1px 1px rgb(var(--margin-shadow-rgb) / 0.05),
+    0 2px 2px rgb(var(--margin-shadow-rgb) / 0.04),
+    0 5px 3px rgb(var(--margin-shadow-rgb) / 0.03),
+    0 8px 3px rgb(var(--margin-shadow-rgb) / 0.01);
+  --margin-sh-sm:
+    0 2px 4px rgb(var(--margin-shadow-rgb) / 0.06),
+    0 7px 7px rgb(var(--margin-shadow-rgb) / 0.05),
+    0 16px 9px rgb(var(--margin-shadow-rgb) / 0.03),
+    0 29px 11px rgb(var(--margin-shadow-rgb) / 0.01);
+  --margin-sh-md:
+    0 4px 8px rgb(var(--margin-shadow-rgb) / 0.08),
+    0 14px 14px rgb(var(--margin-shadow-rgb) / 0.07),
+    0 32px 19px rgb(var(--margin-shadow-rgb) / 0.04),
+    0 57px 22px rgb(var(--margin-shadow-rgb) / 0.01);
+  --margin-sh-lg:
+    0 7px 14px rgb(var(--margin-shadow-rgb) / 0.12),
+    0 27px 25px rgb(var(--margin-shadow-rgb) / 0.1),
+    0 60px 34px rgb(var(--margin-shadow-rgb) / 0.06),
+    0 106px 41px rgb(var(--margin-shadow-rgb) / 0.02);
+
+  /* 液态玻璃材质变量（Apple Liquid Glass 多层内高光） */
+  --margin-c-glass: #bbbbbc;
+  --margin-c-light: #ffffff;
+  --margin-c-dark: #000000;
+  --margin-reflex-light: 1;
+  --margin-reflex-dark: 1;
+  --margin-glass-sat: 150%;
+  --margin-nav-glass: rgb(250 250 248 / 0.8);
+  --margin-nav-rim: rgb(255 255 255 / 0.66);
+  --margin-lg-rim:
+    inset 0 0 0 1px color-mix(in srgb, var(--margin-c-light) calc(var(--margin-reflex-light) * 10%), transparent),
+    inset 1.8px 3px 0 -2px color-mix(in srgb, var(--margin-c-light) calc(var(--margin-reflex-light) * 90%), transparent),
+    inset -2px -2px 0 -2px color-mix(in srgb, var(--margin-c-light) calc(var(--margin-reflex-light) * 80%), transparent),
+    inset -3px -8px 1px -6px color-mix(in srgb, var(--margin-c-light) calc(var(--margin-reflex-light) * 60%), transparent),
+    inset -0.3px -1px 4px 0 color-mix(in srgb, var(--margin-c-dark) calc(var(--margin-reflex-dark) * 12%), transparent),
+    inset -1.5px 2.5px 0 -2px color-mix(in srgb, var(--margin-c-dark) calc(var(--margin-reflex-dark) * 20%), transparent),
+    inset 0 3px 4px -2px color-mix(in srgb, var(--margin-c-dark) calc(var(--margin-reflex-dark) * 20%), transparent),
+    0 1px 5px 0 color-mix(in srgb, var(--margin-c-dark) calc(var(--margin-reflex-dark) * 10%), transparent),
+    0 6px 16px 0 color-mix(in srgb, var(--margin-c-dark) calc(var(--margin-reflex-dark) * 8%), transparent);
+
+  /* MARGIN 暖纸白微调画布与柔和阴影映射 */
+  --surface-app: #f5f4f1;
+  --surface-rail: rgb(245 244 241 / 0.78);
+  --surface-sidebar: rgb(245 244 241 / 0.82);
+  --surface-header: rgb(245 244 241 / 0.76);
+  --shadow-card: var(--margin-ring), var(--margin-sh-xs);
+  --shadow-card-hover: var(--margin-ring), var(--margin-sh-sm);
+  --shadow-pop: var(--margin-ring), var(--margin-sh-md);
+}
+
+@media (min-resolution: 2dppx) {
+  :root {
+    --margin-hair: 0.5px;
+  }
+}
+
+[data-theme="dark"] {
+  --margin-shadow-rgb: 0 0 0;
+  --margin-ring: 0 0 0 var(--margin-hair) rgb(255 255 255 / 0.12);
+  --margin-sh-xs:
+    0 1px 1px rgb(var(--margin-shadow-rgb) / 0.14),
+    0 2px 2px rgb(var(--margin-shadow-rgb) / 0.12),
+    0 5px 3px rgb(var(--margin-shadow-rgb) / 0.08);
+  --margin-sh-sm:
+    0 2px 4px rgb(var(--margin-shadow-rgb) / 0.18),
+    0 7px 7px rgb(var(--margin-shadow-rgb) / 0.14),
+    0 16px 9px rgb(var(--margin-shadow-rgb) / 0.09);
+  --margin-sh-md:
+    0 4px 8px rgb(var(--margin-shadow-rgb) / 0.22),
+    0 14px 14px rgb(var(--margin-shadow-rgb) / 0.18),
+    0 32px 19px rgb(var(--margin-shadow-rgb) / 0.12);
+  --margin-sh-lg:
+    0 7px 14px rgb(var(--margin-shadow-rgb) / 0.34),
+    0 27px 25px rgb(var(--margin-shadow-rgb) / 0.28),
+    0 60px 34px rgb(var(--margin-shadow-rgb) / 0.18);
+
+  --margin-c-glass: #8e8e92;
+  --margin-reflex-light: 0.14;
+  --margin-reflex-dark: 1.3;
+  --margin-nav-glass: rgb(22 25 31 / 0.72);
+  --margin-nav-rim: rgb(255 255 255 / 0.24);
+
+  --surface-app: #111112;
+  --surface-panel: #1a1a1c;
+  --surface-card: #1a1a1c;
+  --surface-rail: rgb(22 22 24 / 0.78);
+  --surface-sidebar: rgb(22 22 24 / 0.82);
+  --surface-header: rgb(22 22 24 / 0.76);
+}
+
+/* ===================== MARGIN 动效节奏升级 ===================== */
+:root,
+.ca-app {
+  --margin-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --margin-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --margin-ease-spring: cubic-bezier(0.34, 1.36, 0.5, 1);
+  --ease-out: var(--margin-ease-out);
+}
+
+/* 应用内精简动效开关（由 marginMotion.ts 控制） */
+html.ca-reduce-motion *,
+html.ca-reduce-motion *::before,
+html.ca-reduce-motion *::after {
+  transition-duration: 0.01ms !important;
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  scroll-behavior: auto !important;
+}
+
+/* 键盘焦点轮廓：只在按过 Tab 时显示胶囊外圈 */
+html[data-kbd] :is(.ca-glass-pill, .ca-cp-trigger):focus-within,
+html[data-kbd] :is(.ca-glass-pill, .ca-cp-trigger):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* ===================== 液态玻璃胶囊通用表面 ===================== */
+.ca-glass-pill {
+  background-color: color-mix(
+    in srgb,
+    var(--margin-c-glass) 12%,
+    color-mix(in srgb, var(--surface-panel) 54%, transparent)
+  );
+  backdrop-filter: blur(16px) saturate(var(--margin-glass-sat));
+  -webkit-backdrop-filter: blur(16px) saturate(var(--margin-glass-sat));
+  box-shadow: var(--margin-lg-rim);
+  outline: 1px solid color-mix(in srgb, var(--text-1) 10%, transparent);
+  outline-offset: -1px;
+  transition:
+    background-color 0.25s var(--margin-ease-out),
+    box-shadow 0.25s var(--margin-ease-out),
+    transform 0.2s var(--margin-ease-out);
+}
+
+[data-theme="dark"] .ca-glass-pill {
+  background-color: color-mix(
+    in srgb,
+    var(--margin-c-glass) 12%,
+    color-mix(in srgb, var(--surface-panel) 62%, transparent)
+  );
+  outline: 1px solid rgb(255 255 255 / 0.12);
+}
+
+html[data-glass="flat"] .ca-glass-pill {
+  background-color: var(--surface-panel);
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: var(--margin-ring), var(--margin-sh-xs);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .ca-glass-pill {
+    background-color: var(--surface-panel);
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+}
+
+/* ===================== Rail 滑动指示片（Expandable Tabs 灵感） ===================== */
+.ca-rail {
+  position: relative;
+  isolation: isolate;
+  padding: 12px 8px;
+}
+
+.ca-rail-thumb {
+  position: absolute;
+  left: 8px;
+  top: 0;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  pointer-events: none;
+  z-index: 0;
+  background: color-mix(in srgb, var(--text-1) 8%, transparent);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.35);
+  opacity: 0;
+  transition:
+    opacity 150ms var(--margin-ease-out),
+    transform 240ms var(--margin-ease-spring);
+}
+
+[data-theme="dark"] .ca-rail-thumb {
+  background: color-mix(in srgb, var(--text-1) 12%, transparent);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.14);
+}
+
+.ca-rail-thumb[data-on="true"] {
+  opacity: 1;
+}
+
+.ca-rail .rail-btn {
+  position: relative;
+  z-index: 1;
+  border-radius: 12px;
+  transition:
+    color 150ms var(--margin-ease-out),
+    background-color 150ms var(--margin-ease-out),
+    transform 150ms var(--margin-ease-out);
+}
+
+.ca-rail .rail-btn:active {
+  transform: scale(0.94);
+}
+
+.ca-rail .rail-btn.active {
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+  color: var(--accent-text);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+/* 命令面板触发键（侧栏顶部的液态玻璃搜索胶囊） */
+.ca-cp-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 10px 0 12px;
+  border-radius: 999px;
+  color: var(--text-3);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.ca-cp-trigger:hover {
+  color: var(--text-1);
+}
+
+.ca-cp-trigger kbd {
+  margin-left: auto;
+  font: 11px / 1 var(--font-mono);
+  padding: 3px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  color: var(--text-4);
+}
+
+/* ===================== 卡片与封面：MARGIN 编辑式触感 ===================== */
+.ca-card {
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  transition:
+    transform 0.24s var(--margin-ease-out),
+    box-shadow 0.24s var(--margin-ease-out),
+    border-color 0.2s var(--margin-ease-out);
+}
+
+@media (hover: hover) {
+  .ca-card:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-card-hover);
+  }
+}
+
+.ca-card .ca-thumb img,
+.ca-course-cover img {
+  transition: transform 0.5s var(--margin-ease-out);
+}
+
+@media (hover: hover) {
+  .ca-card:hover .ca-thumb img,
+  .ca-course-card:hover .ca-course-cover img {
+    transform: scale(1.04);
+  }
+}
+
+/* 「继续学习」横幅升级为 MARGIN 软阴影浮纸 */
+.ca-continue-hero {
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  transition:
+    transform 0.22s var(--margin-ease-out),
+    box-shadow 0.22s var(--margin-ease-out),
+    border-color 0.2s var(--margin-ease-out);
+}
+
+@media (hover: hover) {
+  .ca-continue-hero:hover {
+    transform: translateY(-1px);
+    box-shadow: var(--shadow-card-hover);
+  }
+}
+
+/* ===================== 移动端底栏：液态玻璃光泽与弹簧选中 ===================== */
+.ca-bottom-tab {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.45),
+    0 -4px 20px rgb(var(--margin-shadow-rgb) / 0.06);
+}
+
+[data-theme="dark"] .ca-bottom-tab {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.12),
+    0 -6px 24px rgb(0 0 0 / 0.32);
+}
+
+.ca-bottom-tab-btn {
+  position: relative;
+}
+
+.ca-bottom-tab-pill {
+  position: absolute;
+  inset: 6px 8px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 18%, transparent);
+  pointer-events: none;
+  opacity: 0;
+  transform: scale(0.92);
+  transition:
+    opacity 180ms var(--margin-ease-out),
+    transform 240ms var(--margin-ease-spring);
+}
+
+.ca-bottom-tab-btn.on .ca-bottom-tab-pill {
+  opacity: 1;
+  transform: scale(1);
+}
+
+/* ===================== 骨架屏升级：MARGIN 1.5s 柔和流光 ===================== */
+.ca-skeleton::after {
+  animation-duration: 1.5s;
+}
+
+/* ===================== MARGIN 动态环境背景层 ===================== */
+.ca-ambient-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: var(--margin-bg-o, 0.55);
+  transition: opacity 0.45s var(--margin-ease-out);
+}
+
+.ca-ambient-bg canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* ===================== MARGIN 玻璃文件夹（扇形展开课程夹） ===================== */
+.ca-gf {
+  --gf-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --gf-lift: 0px;
+  --gf-spread: 0px;
+  --gf-fan: 0deg;
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 12;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  isolation: isolate;
+}
+
+.ca-gf:hover,
+.ca-gf:focus-visible {
+  --gf-lift: -26px;
+  --gf-spread: 14px;
+  --gf-fan: 5.5deg;
+}
+
+.ca-gf-back {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 18px;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--gf-accent, var(--accent)) 16%, var(--surface-panel)) 0%,
+    var(--surface-panel) 100%
+  );
+  box-shadow: var(--margin-ring), var(--margin-sh-xs);
+  overflow: visible;
+  transition: box-shadow 0.3s var(--gf-ease), transform 0.3s var(--gf-ease);
+}
+
+.ca-gf:hover .ca-gf-back {
+  box-shadow: var(--margin-ring), var(--margin-sh-sm);
+  transform: translateY(-2px);
+}
+
+.ca-gf-tab {
+  position: absolute;
+  left: 16px;
+  top: -8px;
+  width: 68px;
+  height: 16px;
+  border-radius: 8px 10px 0 0;
+  background: color-mix(in srgb, var(--gf-accent, var(--accent)) 22%, var(--surface-panel));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.4);
+}
+
+.ca-gf-sheets {
+  position: absolute;
+  inset: 14px 14px 48px;
+  pointer-events: none;
+}
+
+.ca-gf-sheet {
+  position: absolute;
+  inset: 0;
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background: var(--surface-panel);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.7),
+    0 0 0 0.5px rgb(0 0 0 / 0.1),
+    0 8px 18px -6px rgb(10 12 20 / 0.2);
+  transform-origin: 50% 95%;
+  transform:
+    translateY(calc(var(--gf-lift) - var(--gf-i, 0) * 6px))
+    translateX(calc(var(--gf-offset, 0) * var(--gf-spread)))
+    rotate(calc(var(--gf-offset, 0) * var(--gf-fan)));
+  transition: transform 0.48s var(--gf-ease);
+}
+
+[data-theme="dark"] .ca-gf-sheet {
+  background: #232327;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.14),
+    0 0 0 0.5px rgb(255 255 255 / 0.12),
+    0 10px 22px -6px rgb(0 0 0 / 0.55);
+}
+
+.ca-gf-sheet-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ca-gf-sheet-meta {
+  font-size: 11px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.ca-gf-pocket {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 54%;
+  padding: 14px 16px;
+  border-radius: 14px 14px 18px 18px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 2px;
+  background: color-mix(in srgb, var(--surface-panel) 74%, transparent);
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.55),
+    inset 0 -1px 0 rgb(0 0 0 / 0.06);
+  transform-origin: 50% 100%;
+  transition: transform 0.45s var(--gf-ease);
+}
+
+[data-theme="dark"] .ca-gf-pocket {
+  background: color-mix(in srgb, #1c1c20 76%, transparent);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.18),
+    inset 0 -1px 0 rgb(0 0 0 / 0.4);
+}
+
+.ca-gf:hover .ca-gf-pocket {
+  transform: scaleY(0.92);
+}
+
+.ca-gf-name {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ca-gf-count {
+  font-size: 12px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
