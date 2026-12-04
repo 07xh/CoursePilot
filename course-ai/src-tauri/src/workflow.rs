@@ -176,6 +176,10 @@ mod tests {
     #[test]
     fn dependency_guard_accepts_done_and_intentionally_canceled_prerequisites() {
         let mut statuses = HashMap::new();
+        statuses.insert("crop".to_owned(), StageStatus::Pending);
+        assert!(!dependencies_satisfied("audio", &statuses));
+        statuses.insert("crop".to_owned(), StageStatus::Running);
+        assert!(!dependencies_satisfied("audio", &statuses));
         statuses.insert("crop".to_owned(), StageStatus::Done);
         assert!(dependencies_satisfied("audio", &statuses));
         statuses.insert("audio".to_owned(), StageStatus::Canceled);
