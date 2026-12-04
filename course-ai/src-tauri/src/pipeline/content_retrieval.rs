@@ -212,6 +212,52 @@ mod tests {
         assert!(search_snapshot(&snapshot, "连续函数", 0).unwrap().is_empty());
     }
 
+    fn corpus_snapshot(asset_id: &str, title: &str, texts: &[&str]) -> ContentSnapshot {
+        let mut snapshot = document_snapshot();
+        snapshot.asset.asset_id = asset_id.into();
+        snapshot.asset.title = title.into();
+        snapshot.units = texts
+            .iter()
+            .enumerate()
+            .map(|(index, text)| ContentUnit {
+                unit_id: format!("{asset_id}:unit:{index}"),
+                asset_id: asset_id.into(),
+                ordinal: index as u64,
+                kind: ContentUnitKind::DocumentText,
+                text: (*text).into(),
+                language: Some("en".into()),
+                location: ContentLocation {
+                    time: None,
+                    page_number: Some(index as u32 + 1),
+                    section_path: Vec::new(),
+                },
+            })
+            .collect();
+        snapshot
+    }
+
+    #[test]
+    fn course_search_uses_one_idf_corpus_across_all_assets() {
+        let first = corpus_snapshot(
+            "document-a",
+            "Lecture notes",
+            &["alpha appears here", "beta appears here", "beta appears again"],
+        );
+        let second = corpus_snapshot(
+            "document-b",
+            "Practice sheet",
+            &["beta appears in exercises", "beta appears once more"],
+        );
+
+        let hits = search_snapshots(&[first, second], "alpha beta", 10).unwrap();
+        assert_eq!(hits.len(), 5);
+        let rare = hits.iter().find(|hit| hit.text.contains("alpha")).unwrap();
+        let common = hits.iter().find(|hit| hit.text.contains("beta")).unwrap();
+        assert!(rare.score > common.score);
+        assert!(hits.iter().any(|hit| hit.title == "Practice sheet"));
+        assert!(hits.iter().all(|hit| hit.evidence.asset_id.starts_with("document-")));
+    }
+
     #[test]
     fn evidence_can_be_resolved_back_to_the_exact_source_unit() {
         let snapshot = document_snapshot();
