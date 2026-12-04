@@ -4,6 +4,11 @@ import { useTranslation } from "react-i18next";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { AppSidebar } from "@/features/shell/AppSidebar";
 import { AppRail } from "@/features/shell/AppRail";
+import { CommandPalette } from "@/features/shell/CommandPalette";
+import { FloatingWorkbenchMenu } from "@/features/workspace/FloatingWorkbenchMenu";
+import { ListeningModeOverlay } from "@/features/workspace/ListeningModeOverlay";
+import { initMarginRuntime } from "@/lib/marginMotion";
+import { AmbientBackground } from "@/ui/AmbientBackground";
 import type { ShellNav } from "@/features/shell/shellNav";
 import type { ConceptNavigationState } from "@/features/knowledge/ConceptsPanel";
 import { useReviewReturn } from "@/stores/reviewReturn";
@@ -118,6 +123,33 @@ export function Home() {
   const toggleAssistant = useAssistantUi((s) => s.toggle);
   // 库内标题过滤（前端过滤，不落存储；切课程时清空）。
   const [videoQuery, setVideoQuery] = useState("");
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [listeningOpen, setListeningOpen] = useState(false);
+  useEffect(() => initMarginRuntime(), []);
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setCommandPaletteOpen((open) => !open);
+        return;
+      }
+      if (event.key === "/" && !event.metaKey && !event.ctrlKey && !event.altKey) {
+        const target = event.target as HTMLElement | null;
+        if (
+          target &&
+          (target.tagName === "INPUT" ||
+            target.tagName === "TEXTAREA" ||
+            target.isContentEditable)
+        ) {
+          return;
+        }
+        event.preventDefault();
+        setCommandPaletteOpen(true);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
   // 统一侧栏折叠状态：分视图记忆（课程库 / 工作台）。
   const [sidebarCollapsed, setSidebarCollapsed] = useState<SidebarCollapsed>(readSidebarCollapsed);
   const queue = useProcessingQueue({ selectedCourseId });
@@ -680,8 +712,13 @@ export function Home() {
       style={accentVars(accent, theme, customAccent) as CSSProperties}
       className="ca-app"
     >
+      <AmbientBackground theme={theme} />
       {isPhoneDevice ? null : sidebarIsCollapsed ? (
-        <AppRail nav={shellNav} onExpandSidebar={() => toggleSidebarCollapsed()} />
+        <AppRail
+          nav={shellNav}
+          onExpandSidebar={() => toggleSidebarCollapsed()}
+          onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+        />
       ) : (
         <AppSidebar
               nav={shellNav}
@@ -776,6 +813,45 @@ export function Home() {
         launcherVisible={
           isPhoneDevice && !showSettings && !showRecycleBin && !showDashboard
         }
+      />
+      {!isPhoneDevice && isWorkbenchView && (
+        <FloatingWorkbenchMenu
+          actions={[
+            { id: "back", label: "返回课程库", en: "LIBRARY", onSelect: returnFromVideo },
+            { id: "listen", label: "沉浸精听", en: "LISTENING", onSelect: () => setListeningOpen(true) },
+            { id: "cmd", label: "快捷命令", en: "COMMAND", onSelect: () => setCommandPaletteOpen(true) },
+            { id: "ai", label: "学习助手", en: "ASSISTANT", onSelect: toggleAssistant },
+            { id: "theme", label: isLightTheme ? "暗色黑板" : "浅色暖纸", en: "THEME", onSelect: toggleTheme },
+            { id: "sidebar", label: sidebarIsCollapsed ? "展开侧栏" : "专注收起", en: "SIDEBAR", onSelect: toggleSidebarCollapsed },
+          ]}
+        />
+      )}
+      {isWorkbenchView && selectedVideo && (
+        <ListeningModeOverlay
+          open={listeningOpen}
+          title={selectedVideo.title}
+          courseName={selectedCourse?.name ?? null}
+          currentMs={playerMs}
+          lines={[]}
+          onSeekMs={(ms) => usePlayer.getState().requestSeek(ms)}
+          onClose={() => setListeningOpen(false)}
+        />
+      )}
+      <CommandPalette
+        open={commandPaletteOpen}
+        onClose={() => setCommandPaletteOpen(false)}
+        courses={courses}
+        videos={videos}
+        theme={theme}
+        onSelectCourse={(id) => selectCourse(id)}
+        onOpenVideo={(id) => openVideo(id)}
+        onToggleTheme={toggleTheme}
+        onToggleSidebar={toggleSidebarCollapsed}
+        onOpenDashboard={() => openMainView("dashboard")}
+        onToggleQueue={toggleQueue}
+        onToggleAssistant={toggleAssistant}
+        onOpenSettings={() => openMainView("settings")}
+        onOpenRecycleBin={() => openMainView("recycle")}
       />
       {/* 新手引导：课程库空着、课程里还没视频、课程页有了视频、第一次进工作台，各出现一次。 */}
       <AppTours
