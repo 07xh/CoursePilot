@@ -99,8 +99,11 @@ pub fn slide_rows_to_content_units(
             if slide.video_id != video.id {
                 return Err("slide row belongs to a different video".to_owned());
             }
-            let page_number = u32::try_from(slide.page_no + 1)
-                .map_err(|_| "slide page number must be non-negative".to_owned())?;
+            let page_number = slide
+                .page_no
+                .checked_add(1)
+                .and_then(|page| u32::try_from(page).ok())
+                .ok_or_else(|| "slide page number must be non-negative and in range".to_owned())?;
             let unit = ContentUnit {
                 unit_id: format!("slide:{}:{}", video.id, slide.id),
                 asset_id: video.id.clone(),
@@ -360,14 +363,14 @@ mod tests {
             page_no: 0,
             ocr_text: Some("text".into()),
         };
-        assert!(slide_rows_to_content_units(&video, &[foreign.clone()]).is_err());
+        assert!(slide_rows_to_content_units(&video, std::slice::from_ref(&foreign)).is_err());
         foreign.video_id = "video-1".into();
         foreign.page_no = -1;
-        assert!(slide_rows_to_content_units(&video, &[foreign.clone()]).is_err());
+        assert!(slide_rows_to_content_units(&video, std::slice::from_ref(&foreign)).is_err());
         foreign.page_no = 0;
         foreign.start_ms = 2_000;
         foreign.end_ms = Some(1_000);
-        assert!(slide_rows_to_content_units(&video, &[foreign]).is_err());
+        assert!(slide_rows_to_content_units(&video, std::slice::from_ref(&foreign)).is_err());
     }
 
     #[test]
