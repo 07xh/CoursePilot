@@ -184,6 +184,7 @@ mod tests {
         assert!(dependencies_satisfied("audio", &statuses));
         statuses.insert("audio".to_owned(), StageStatus::Canceled);
         assert!(dependencies_satisfied("asr", &statuses));
+        statuses.insert("asr".to_owned(), StageStatus::Canceled);
         statuses.insert("slides".to_owned(), StageStatus::Done);
         statuses.insert("slides_ocr".to_owned(), StageStatus::Canceled);
         assert!(dependencies_satisfied("chapters", &statuses));
