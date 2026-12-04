@@ -179,8 +179,10 @@ describe("ImportVideoButton", () => {
       fireEvent.click(screen.getByRole("menuitem", { name: /B 站在线学习/ }));
       await screen.findByRole("dialog", { name: "B 站在线学习" });
 
-      expect(screen.getByLabelText("B 站分享文案、视频长链接或 BV 号")).toBeInTheDocument();
+      // The dialog mounts before its asynchronous settings query finishes.
+      expect(await screen.findByLabelText("B 站分享文案、视频长链接或 BV 号")).toBeInTheDocument();
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(setSettingMock).not.toHaveBeenCalled();
     },
   );
 
