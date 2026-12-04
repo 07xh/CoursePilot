@@ -12,18 +12,7 @@ use uuid::Uuid;
 // 好让总结、出题这些看得到课件页上的板书文字。
 // 「crop」排最前：课件提取要按裁完的几何降采样采样帧，黑边探测必须在它之前收口。
 // 探测平时在导入后由后台任务完成，流水线里这一步通常只是确认缓存已就绪。
-pub const STAGES: &[&str] = &[
-    "crop",
-    "audio",
-    "asr",
-    "slides",
-    "slides_ocr",
-    "chapters",
-    "summary",
-    "notes",
-    "quiz",
-    "mindmap",
-];
+pub const STAGES: &[&str] = crate::workflow::STAGE_IDS;
 
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
 pub struct Job {
