@@ -17,6 +17,44 @@ pub struct ExtractedDocumentPage {
     pub text: String,
 }
 
+/// Import UTF-8 plain text or Markdown without an external runtime.
+/// Physical page numbers are not invented for unpaginated files.
+pub fn import_text_file(
+    path: &std::path::Path,
+    asset_id: &str,
+    course_id: &str,
+    title: &str,
+) -> Result<ContentSnapshot, String> {
+    use std::io::Read;
+    const MAX_BYTES: u64 = 16 * 1024 * 1024;
+    let extension = path.extension().and_then(|ext| ext.to_str())
+        .unwrap_or_default().to_ascii_lowercase();
+    let adapter = match extension.as_str() {
+        "txt" => "text",
+        "md" | "markdown" => "markdown",
+        _ => return Err("unsupported text file extension".into()),
+    };
+    let file = std::fs::File::open(path).map_err(|err| err.to_string())?;
+    if !file.metadata().map_err(|err| err.to_string())?.is_file() {
+        return Err("document must be a regular file".into());
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_BYTES + 1).read_to_end(&mut bytes).map_err(|err| err.to_string())?;
+    if bytes.len() as u64 > MAX_BYTES {
+        return Err("text document exceeds 16 MiB".into());
+    }
+    let text = String::from_utf8(bytes).map_err(|_| "document must be UTF-8".to_owned())?;
+    let text = text.trim_start_matches('\u{feff}').to_owned();
+    let snapshot = document_pages_to_snapshot(
+        asset_id, course_id, title, adapter, None,
+        &[ExtractedDocumentPage { page_number: None, text }],
+    )?;
+    if snapshot.units.is_empty() {
+        return Err("document contains no searchable text".into());
+    }
+    Ok(snapshot)
+}
+
 /// Normalize extracted document pages into the shared content contract.
 ///
 /// - Preserves source adapter and canonical URI.
@@ -248,6 +286,18 @@ mod tests {
             " ", "course-1", "Handout", "pdf", None, &[],
         );
         assert!(empty_id.is_err());
+    }
+
+    #[test]
+    fn imports_real_markdown_file_and_preserves_heading() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("lecture.md");
+        std::fs::write(&path, "# Limits\n\nA limit describes approaching a value.").unwrap();
+        let snapshot = import_text_file(&path, "doc", "course", "Lecture").unwrap();
+        let hits = super::super::content_retrieval::search_snapshot(&snapshot, "limit", 5).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].evidence.location.section_path, vec!["Limits"]);
+        assert_eq!(hits[0].evidence.location.page_number, None);
     }
 
     #[test]
