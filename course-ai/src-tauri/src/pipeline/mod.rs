@@ -10,6 +10,7 @@ pub mod audio;
 pub mod bilibili_cache;
 pub mod bilibili_extra;
 pub mod concepts;
+pub mod content_adapter;
 pub mod content_model;
 pub mod crop_detect;
 pub mod deepseek_ocr;
