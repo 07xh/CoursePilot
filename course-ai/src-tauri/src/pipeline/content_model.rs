@@ -170,8 +170,8 @@ mod tests {
         };
         asset.validate().unwrap();
         let json = serde_json::to_string(&asset).unwrap();
-        assert!(json.contains("\\"schema_version\\":1"));
-        assert!(json.contains("\\"modality\\":\\"video\\""));
+        assert!(json.contains("\"schema_version\":1"));
+        assert!(json.contains("\"modality\":\"video\""));
         assert_eq!(serde_json::from_str::<ContentAsset>(&json).unwrap(), asset);
     }
 
