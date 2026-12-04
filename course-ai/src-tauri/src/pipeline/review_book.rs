@@ -1135,10 +1135,10 @@ pub async fn get_review_book(db: &Db, course_id: &str) -> AppResult<ReviewBook> 
     let rows = load_chapters(db, course_id).await?;
     let (appendix, appendix_saved, appendix_generated_at, appendix_error) =
         load_appendix(db, course_id).await?;
-    let current_fingerprints = outline
+    let fingerprints = outline
         .as_ref()
         .and_then(|(_, outline, _)| current_fingerprints(outline, &sections));
-    let chapters_current = current_fingerprints.as_ref().is_some_and(|expected|
+    let chapters_current = fingerprints.as_ref().is_some_and(|expected|
         rows.len() == expected.len() && rows.iter().all(|row|
             expected.get(row.idx as usize).is_some_and(|value| value == &row.fingerprint)));
     let current_appendix = if chapters_current { appendix_fingerprint(&rows) } else { None };
@@ -1149,9 +1149,6 @@ pub async fn get_review_book(db: &Db, course_id: &str) -> AppResult<ReviewBook> 
     } else {
         appendix.is_some()
     };
-    let fingerprints = outline
-        .as_ref()
-        .and_then(|(_, outline, _)| current_fingerprints(outline, &sections));
     let chapters = rows
         .into_iter()
         .map(|row| {
