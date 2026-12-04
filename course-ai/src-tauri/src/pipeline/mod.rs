@@ -2745,7 +2745,10 @@ mod tests {
             .await
             .unwrap();
         let job_list = jobs::ensure_jobs(&db, &video.id).await.unwrap();
+        let crop = job_list.iter().find(|job| job.stage == "crop").unwrap();
         let audio = job_list.iter().find(|job| job.stage == "audio").unwrap();
+        jobs::start(&db, &crop.id).await.unwrap();
+        jobs::finish(&db, &crop.id).await.unwrap();
         jobs::start(&db, &audio.id).await.unwrap();
 
         recover_interrupted_processing(&db).await.unwrap();
