@@ -219,7 +219,13 @@ mod tests {
             assert_eq!(job.status, "pending");
         }
 
+        let crop = jobs.iter().find(|job| job.stage == "crop").unwrap();
         let audio = jobs.iter().find(|job| job.stage == "audio").unwrap();
+
+        // A stage cannot start before its declared prerequisite has settled.
+        assert!(start(&db, &audio.id).await.is_err());
+        start(&db, &crop.id).await.unwrap();
+        finish(&db, &crop.id).await.unwrap();
         start(&db, &audio.id).await.unwrap();
         update_progress(&db, &audio.id, 0.5, Some("halfway"))
             .await
