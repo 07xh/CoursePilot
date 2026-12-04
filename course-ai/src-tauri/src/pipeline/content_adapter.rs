@@ -99,10 +99,11 @@ pub fn slide_rows_to_content_units(
             if slide.video_id != video.id {
                 return Err("slide row belongs to a different video".to_owned());
             }
-            let page_number = slide
-                .page_no
-                .checked_add(1)
-                .and_then(|page| u32::try_from(page).ok())
+            // Legacy page_no is zero-based. Reject negative values before adding one:
+            // -1 must not become page 0 and later underflow when deriving the ordinal.
+            let page_number = u32::try_from(slide.page_no)
+                .ok()
+                .and_then(|page| page.checked_add(1))
                 .ok_or_else(|| "slide page number must be non-negative and in range".to_owned())?;
             let unit = ContentUnit {
                 unit_id: format!("slide:{}:{}", video.id, slide.id),
