@@ -44,7 +44,7 @@ pub fn transcript_segments_to_content_units(
     segments: &[TranscriptSegment],
 ) -> Result<Vec<ContentUnit>, String> {
     let mut ordered = segments.iter().collect::<Vec<_>>();
-    ordered.sort_by_key(|segment| (segment.segment_idx, segment.id));
+    ordered.sort_by_key(|segment| (segment.start_ms, segment.segment_idx, segment.id));
 
     ordered
         .into_iter()
@@ -84,7 +84,7 @@ pub fn slide_rows_to_content_units(
     slides: &[SlideRow],
 ) -> Result<Vec<ContentUnit>, String> {
     let mut ordered = slides.iter().collect::<Vec<_>>();
-    ordered.sort_by_key(|slide| (slide.page_no, slide.id));
+    ordered.sort_by_key(|slide| (slide.page_no, slide.start_ms, slide.id));
 
     ordered
         .into_iter()
