@@ -69,6 +69,12 @@ pub const STAGE_IDS: &[&str] = &[
     "mindmap",
 ];
 
+/// Stable registry identity for a video-processing workflow run.
+/// The same key is used by start, cancellation, and the task lifecycle registry.
+pub fn video_task_id(video_id: &str) -> String {
+    format!("workflow:video:{video_id}")
+}
+
 pub fn stage_spec(stage_id: &str) -> Option<&'static StageSpec> {
     PIPELINE_STAGES.iter().find(|stage| stage.id == stage_id)
 }
@@ -173,6 +179,13 @@ mod tests {
         statuses.insert("slides_ocr".to_owned(), StageStatus::Done);
 
         assert_eq!(ready_stages(&statuses), vec!["asr"]);
+    }
+
+    #[test]
+    fn video_task_identity_is_stable_and_namespaced() {
+        assert_eq!(video_task_id("video-1"), "workflow:video:video-1");
+        assert_ne!(video_task_id("video-1"), "video-1");
+        assert_ne!(video_task_id("video-1"), video_task_id("video-2"));
     }
 
     #[test]
