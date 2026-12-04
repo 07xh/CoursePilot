@@ -25,6 +25,8 @@ export function ListeningModeOverlay({
   currentMs,
   playing,
   lines,
+  loading = false,
+  loadError = false,
   onTogglePlay,
   onSeekMs,
   onClose,
@@ -35,6 +37,8 @@ export function ListeningModeOverlay({
   currentMs: number;
   playing?: boolean;
   lines: ListeningLine[];
+  loading?: boolean;
+  loadError?: boolean;
   onTogglePlay?: () => void;
   onSeekMs: (ms: number) => void;
   onClose: () => void;
@@ -56,7 +60,7 @@ export function ListeningModeOverlay({
 
   const activeIdx = useMemo(() => {
     if (lines.length === 0) return -1;
-    let found = 0;
+    let found = -1;
     for (let i = 0; i < lines.length; i += 1) {
       if (lines[i].startMs <= currentMs) found = i;
       else break;
@@ -131,7 +135,11 @@ export function ListeningModeOverlay({
         </div>
 
         <div className="ca-listen-lyrics" role="list" aria-label="同步文稿">
-          {lines.length === 0 ? (
+          {loadError && lines.length === 0 ? (
+            <div className="ca-listen-empty" role="alert">文稿加载失败，请返回工作台重试。</div>
+          ) : loading && lines.length === 0 ? (
+            <div className="ca-listen-empty" role="status">正在加载课程文稿…</div>
+          ) : lines.length === 0 ? (
             <div className="ca-listen-empty">
               暂无字幕文稿，可在工作台生成字幕后进入沉浸精听。
             </div>
