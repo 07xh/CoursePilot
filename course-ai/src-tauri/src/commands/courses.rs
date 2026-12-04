@@ -642,6 +642,20 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn shared_video_registration_lives_until_all_pipeline_branches_release_it() {
+        let state = AppState::new(fresh_db().await);
+        let task_id = crate::workflow::video_task_id("video-1");
+        let registration = std::sync::Arc::new(state.register_task_if_free(&task_id).unwrap());
+        let slides_branch = registration.clone();
+
+        drop(registration);
+        assert!(state.is_running(&task_id));
+
+        drop(slides_branch);
+        assert!(!state.is_running(&task_id));
+    }
+
+    #[tokio::test]
     async fn active_video_ids_are_read_from_shared_task_registry() {
         let state = AppState::new(fresh_db().await);
         let first_id = crate::workflow::video_task_id("video-b");
