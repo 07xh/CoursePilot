@@ -1334,7 +1334,20 @@ async fn run_slides_stage(
             .await
             .unwrap_or(0) as usize
     } else {
-        let _ = jobs::start(db, &extract_job.id).await;
+        if let Err(error) = jobs::start(db, &extract_job.id).await {
+            let message = error.to_string();
+            let _ = jobs::fail(db, &extract_job.id, &message).await;
+            emit_stage(
+                app,
+                video_id,
+                &extract_job.id,
+                "slides",
+                "failed",
+                0.0,
+                Some(&message),
+            );
+            return;
+        }
         emit_stage(
             app,
             video_id,
@@ -1434,7 +1447,20 @@ async fn run_slides_stage(
         return;
     }
 
-    let _ = jobs::start(db, &ocr_job.id).await;
+    if let Err(error) = jobs::start(db, &ocr_job.id).await {
+        let message = error.to_string();
+        let _ = jobs::fail(db, &ocr_job.id, &message).await;
+        emit_stage(
+            app,
+            video_id,
+            &ocr_job.id,
+            "slides_ocr",
+            "failed",
+            0.0,
+            Some(&message),
+        );
+        return;
+    }
     emit_stage(
         app,
         video_id,
@@ -1615,7 +1641,21 @@ async fn run_crop_stage(
         return;
     };
     // 拿到了探测的独占权：自己测一遍（可被 cmd_cancel_crop_detect 收掉）。
-    let _ = jobs::start(db, &crop_job.id).await;
+    if let Err(error) = jobs::start(db, &crop_job.id).await {
+        let message = error.to_string();
+        let _ = jobs::fail(db, &crop_job.id, &message).await;
+        emit_stage(
+            app,
+            video_id,
+            &crop_job.id,
+            "crop",
+            "failed",
+            0.0,
+            Some(&message),
+        );
+        state.unregister_cancel(&key, &cancel);
+        return;
+    }
     emit_stage(
         app,
         video_id,
@@ -1889,7 +1929,12 @@ async fn run_ai_followups(
             );
             continue;
         }
-        let _ = jobs::start(db, &job.id).await;
+        if let Err(error) = jobs::start(db, &job.id).await {
+            let message = error.to_string();
+            let _ = jobs::fail(db, &job.id, &message).await;
+            emit_stage(app, video_id, &job.id, stage, "failed", 0.0, Some(&message));
+            continue;
+        }
         emit_stage(
             app,
             video_id,
