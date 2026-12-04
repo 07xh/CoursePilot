@@ -2286,17 +2286,30 @@ pub async fn cmd_process_video(app: AppHandle, video_id: String) -> AppResult<()
     if let Some(old) = tasks.take(&video_id) {
         stop_processing_task(old).await;
     }
+    // Register video processing in the shared workflow task registry. The
+    // registration guard owns the cancellation token until the main run exits;
+    // the existing ProcessingTasks map still owns abort handles for the main
+    // future and its independently spawned slides branch.
+    let workflow_task_id = crate::workflow::video_task_id(&video_id);
+    let task_registration = app
+        .state::<AppState>()
+        .register_task_if_free(&workflow_task_id)
+        .ok_or_else(|| AppError::Other("该视频的处理任务仍在运行".into()))?;
+
     let task_app = app.clone();
     let task_video = video_id.clone();
     let run_id = Uuid::new_v4().to_string();
     let task_run_id = run_id.clone();
     let (start_tx, start_rx) = tokio::sync::oneshot::channel::<()>();
-    let slides_cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    // Reuse the registry token as the slides branch cancellation signal so
+    // cancellation state has one owner across the main and child task.
+    let slides_cancel = task_registration.cancel_token();
     let task_slides_cancel = slides_cancel.clone();
     let (slides_done_tx, slides_done_rx) = tokio::sync::oneshot::channel::<()>();
     let slides_abort: SlidesAbort = Default::default();
     let task_slides_abort = slides_abort.clone();
     let handle = tauri::async_runtime::spawn(async move {
+        let _task_registration = task_registration;
         let _ = start_rx.await;
         // 这次处理里的大模型调用（纠错、章节、摘要…）都记到这个视频上（设置里的「用量与花费」）。
         let scope = crate::usage_log::UsageScope::video(&task_video);
@@ -2354,6 +2367,10 @@ pub async fn cmd_recorrect_transcript(
 pub async fn cancel_processing(app: &AppHandle, video_id: &str) -> AppResult<()> {
     let tasks = app.state::<ProcessingTasks>();
     let _transition = tasks.transition.lock().await;
+    // Set the canonical workflow cancellation token first. The legacy handle
+    // owner below still performs bounded shutdown of both task branches.
+    let workflow_task_id = crate::workflow::video_task_id(video_id);
+    app.state::<AppState>().cancel(&workflow_task_id);
     // 已提取的页与已认出的文字都留在库里，下次续跑。
     if let Some(task) = tasks.take(video_id) {
         stop_processing_task(task).await;
