@@ -84,7 +84,7 @@ pub fn slide_rows_to_content_units(
     slides: &[SlideRow],
 ) -> Result<Vec<ContentUnit>, String> {
     let mut ordered = slides.iter().collect::<Vec<_>>();
-    ordered.sort_by_key(|slide| (slide.page_no, slide.id));
+    ordered.sort_by_key(|slide| (slide.page_no, slide.start_ms, slide.id));
 
     ordered
         .into_iter()
