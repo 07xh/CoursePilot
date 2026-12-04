@@ -39,7 +39,7 @@ function canonicalFillAnswer(value: string): string {
   return value
     .replace(/[！-～]/g, (char) => String.fromCharCode(char.charCodeAt(0) - 0xfee0))
     .replace(/\s+/g, " ")
-    .replace(/\s*([=+*/^()\-])\s*/g, "$1")
+    .replace(/\s*([=+*/^()-])\s*/g, "$1")
     .trim();
 }
 
