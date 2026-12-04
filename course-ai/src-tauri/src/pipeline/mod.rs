@@ -2116,10 +2116,6 @@ type SlidesAbort = std::sync::Arc<std::sync::Mutex<Option<tokio::task::AbortHand
 const STOP_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
 
 impl ProcessingTasks {
-    fn video_ids(&self) -> Vec<String> {
-        self.tasks.lock().unwrap().keys().cloned().collect()
-    }
-
     fn take(&self, video_id: &str) -> Option<ProcessingTask> {
         self.tasks.lock().unwrap().remove(video_id)
     }
@@ -2142,11 +2138,8 @@ impl ProcessingTasks {
 
 /// 某视频的流水线是否还在跑（批量导入的处理调度据此决定什么时候起下一个）。
 pub fn is_processing(app: &AppHandle, video_id: &str) -> bool {
-    app.state::<ProcessingTasks>()
-        .tasks
-        .lock()
-        .unwrap()
-        .contains_key(video_id)
+    let task_id = crate::workflow::video_task_id(video_id);
+    app.state::<AppState>().is_running(&task_id)
 }
 
 /// 停掉某视频正在跑的处理。**必须在有限时间内返回**：调用方（取消、删除、重新处理）
@@ -2173,8 +2166,8 @@ async fn stop_processing_task(task: ProcessingTask) {
 #[tauri::command]
 pub async fn cmd_list_processing_videos(app: AppHandle) -> AppResult<Vec<Video>> {
     let active_ids: HashSet<String> = app
-        .state::<ProcessingTasks>()
-        .video_ids()
+        .state::<AppState>()
+        .active_video_ids()
         .into_iter()
         .collect();
     let db = app.state::<AppState>().db.clone();
