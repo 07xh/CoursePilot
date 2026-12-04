@@ -149,6 +149,63 @@ impl EvidenceRef {
     }
 }
 
+/// A complete, validated in-memory view of one source asset and its normalized units.
+/// This is not a persistence model; adapters can build it from existing tables without
+/// duplicating stored data.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContentSnapshot {
+    pub asset: ContentAsset,
+    pub units: Vec<ContentUnit>,
+}
+
+impl ContentSnapshot {
+    pub fn validate(&self) -> Result<(), &'static str> {
+        self.asset.validate()?;
+        let mut unit_ids = std::collections::HashSet::with_capacity(self.units.len());
+        for unit in &self.units {
+            unit.validate()?;
+            if unit.asset_id != self.asset.asset_id {
+                return Err("content unit belongs to a different asset");
+            }
+            if !unit_ids.insert(unit.unit_id.as_str()) {
+                return Err("duplicate content unit id");
+            }
+        }
+        Ok(())
+    }
+
+    /// Create a citation only from a unit that exists in this validated snapshot.
+    pub fn evidence_for_unit(&self, unit_id: &str) -> Result<EvidenceRef, &'static str> {
+        let unit = self
+            .units
+            .iter()
+            .find(|unit| unit.unit_id == unit_id)
+            .ok_or("content unit not found")?;
+        Ok(EvidenceRef {
+            asset_id: self.asset.asset_id.clone(),
+            unit_id: unit.unit_id.clone(),
+            location: unit.location.clone(),
+        })
+    }
+
+    /// Resolve an evidence pointer and reject altered or mismatched provenance.
+    pub fn resolve_evidence(&self, evidence: &EvidenceRef) -> Result<&ContentUnit, &'static str> {
+        evidence.validate()?;
+        if evidence.asset_id != self.asset.asset_id {
+            return Err("evidence belongs to a different asset");
+        }
+        let unit = self
+            .units
+            .iter()
+            .find(|unit| unit.unit_id == evidence.unit_id)
+            .ok_or("evidence unit not found")?;
+        if evidence.location != unit.location {
+            return Err("evidence location does not match source unit");
+        }
+        Ok(unit)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
