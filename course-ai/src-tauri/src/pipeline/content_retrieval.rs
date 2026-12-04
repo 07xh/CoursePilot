@@ -109,6 +109,54 @@ pub fn search_snapshot(
     search_snapshots(std::slice::from_ref(snapshot), query, limit)
 }
 
+/// Normalize extracted document pages and search them together with existing course assets.
+/// The caller retains responsibility for extraction and persistence.
+pub fn search_course_with_document(
+    existing: &[ContentSnapshot],
+    asset_id: &str,
+    course_id: &str,
+    title: &str,
+    source_adapter: &str,
+    canonical_uri: Option<&str>,
+    pages: &[super::document_adapter::ExtractedDocumentPage],
+    query: &str,
+    limit: usize,
+) -> Result<Vec<ContentMatch>, String> {
+    let document = super::document_adapter::document_pages_to_snapshot(
+        asset_id, course_id, title, source_adapter, canonical_uri, pages,
+    )?;
+    if existing.iter().any(|source| source.asset.course_id != document.asset.course_id) {
+        return Err("course retrieval cannot mix different courses".into());
+    }
+    if existing.iter().any(|source| source.asset.asset_id == document.asset.asset_id) {
+        return Err("duplicate document asset in course retrieval".into());
+    }
+    let mut sources = existing.to_vec();
+    sources.push(document);
+    search_snapshots(&sources, query, limit)
+}
+
+#[cfg(test)]
+mod document_integration_tests {
+    use super::*;
+    use super::super::document_adapter::ExtractedDocumentPage;
+
+    #[test]
+    fn extracted_pages_are_searchable_with_original_page_evidence() {
+        let pages = [ExtractedDocumentPage {
+            page_number: Some(7),
+            text: "# Derivatives\n\nThe derivative describes slope.".into(),
+        }];
+        let hits = search_course_with_document(
+            &[], "doc-7", "course-1", "Lecture", "pdf", None, &pages, "derivative", 5,
+        ).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].evidence.location.page_number, Some(7));
+        assert_eq!(hits[0].evidence.location.section_path, vec!["Derivatives"]);
+        assert_eq!(hits[0].evidence.asset_id, "doc-7");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
