@@ -78,46 +78,65 @@ pub async fn lecture_context(db: &Db, video_id: &str) -> AppResult<String> {
 
 /// 讲稿 + 板书，按时间排好序的原始行（未合并）。
 async fn lecture_lines(db: &Db, video_id: &str) -> AppResult<Vec<ContextLine>> {
-    let spoken: Vec<(i64, String)> =
-        sqlx::query_as("SELECT start_ms, text FROM transcripts WHERE video_id=? ORDER BY start_ms")
-            .bind(video_id)
-            .fetch_all(&db.pool)
-            .await?;
-    if spoken.is_empty() {
+    // Normalize the legacy video/transcript/slide rows through the source-neutral
+    // content contract. This is a read-only adapter: existing tables and IDs remain
+    // the persistence source of truth.
+    let video: crate::commands::videos::Video = sqlx::query_as(
+        "SELECT * FROM videos WHERE id=? AND deleted_at IS NULL",
+    )
+    .bind(video_id)
+    .fetch_optional(&db.pool)
+    .await?
+    .ok_or_else(|| AppError::NotFound(format!("video {video_id}")))?;
+
+    let transcripts = crate::commands::transcripts::list_segments(db, video_id).await?;
+    if transcripts.is_empty() {
         return Err(AppError::NotFound(format!("no transcript for {video_id}")));
     }
-    let slides: Vec<(i64, Option<String>)> = sqlx::query_as(
-        "SELECT start_ms, ocr_text FROM slides WHERE video_id=? ORDER BY page_no, start_ms",
+
+    let slides: Vec<crate::commands::slides::SlideRow> = sqlx::query_as(
+        "SELECT id,video_id,image_path,composed_path,start_ms,end_ms,page_no,ocr_text
+         FROM slides WHERE video_id=? ORDER BY page_no, start_ms",
     )
     .bind(video_id)
     .fetch_all(&db.pool)
     .await?;
 
-    let mut lines: Vec<ContextLine> = spoken
-        .into_iter()
-        .map(|(start_ms, text)| ContextLine {
-            start_ms,
-            is_slide: false,
-            text: text.trim().to_string(),
-        })
-        .collect();
+    let snapshot = crate::pipeline::content_adapter::video_content_snapshot(
+        &video,
+        &transcripts,
+        &slides,
+    )
+    .map_err(AppError::Other)?;
 
-    let mut seen: Vec<String> = Vec::new();
-    for (start_ms, ocr_text) in slides {
-        let Some(text) = ocr_text.as_deref().map(str::trim).filter(|t| !t.is_empty()) else {
-            continue;
-        };
-        let fresh = new_slide_lines(&seen, text);
-        if fresh.is_empty() {
-            continue;
+    let mut lines = Vec::with_capacity(snapshot.units.len());
+    let mut seen_slides: Vec<String> = Vec::new();
+    for unit in snapshot.units {
+        let start_ms = unit.location.time.map(|time| time.start_ms).unwrap_or_default();
+        match unit.kind {
+            crate::pipeline::content_model::ContentUnitKind::Transcript => {
+                lines.push(ContextLine {
+                    start_ms,
+                    is_slide: false,
+                    text: unit.text.trim().to_string(),
+                });
+            }
+            crate::pipeline::content_model::ContentUnitKind::SlideText => {
+                let fresh = new_slide_lines(&seen_slides, &unit.text);
+                if fresh.is_empty() {
+                    continue;
+                }
+                seen_slides.extend(fresh.iter().cloned());
+                lines.push(ContextLine {
+                    start_ms,
+                    is_slide: true,
+                    text: fresh.join(" / "),
+                });
+            }
+            _ => {}
         }
-        seen.extend(fresh.iter().cloned());
-        lines.push(ContextLine {
-            start_ms,
-            is_slide: true,
-            text: fresh.join(" / "),
-        });
     }
+
     // 同一时刻先板书后讲稿；其余按时间。
     lines.sort_by(|a, b| {
         a.start_ms
