@@ -9,6 +9,7 @@ pub mod jobs;
 pub mod keep_alive;
 pub mod lan_share;
 pub mod llm;
+pub mod math;
 pub mod media_server;
 pub mod mobile_files;
 #[cfg(test)]
@@ -32,6 +33,7 @@ use crate::commands::app::{
     cmd_check_update, cmd_exit_app, cmd_updater_check, cmd_updater_install,
 };
 use crate::commands::assistant::{cmd_assistant_ask, cmd_cancel_assistant};
+use crate::commands::math::{cmd_math_capabilities, cmd_math_execute};
 use crate::commands::backup::{cmd_backup_database, cmd_restore_database};
 use crate::commands::chaoxing::{
     cmd_chaoxing_course_videos, cmd_chaoxing_courses, cmd_chaoxing_login, cmd_chaoxing_logout,
@@ -468,6 +470,8 @@ pub fn run() {
             cmd_rag_query_stream,
             cmd_assistant_ask,
             cmd_cancel_assistant,
+            cmd_math_execute,
+            cmd_math_capabilities,
             cmd_cancel_rag_query,
             cmd_search_transcript,
             cmd_ocr_region,
