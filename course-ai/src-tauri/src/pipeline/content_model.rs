@@ -283,6 +283,80 @@ mod tests {
     }
 
     #[test]
+    fn snapshot_resolves_only_exact_source_evidence() {
+        let asset = ContentAsset {
+            schema_version: CONTENT_CONTRACT_VERSION,
+            asset_id: "asset-1".into(),
+            course_id: "course-1".into(),
+            title: "Lecture".into(),
+            modality: ContentModality::Video,
+            source: SourceDescriptor {
+                adapter: "local_file".into(),
+                external_id: None,
+                canonical_uri: None,
+            },
+            content_hash: None,
+        };
+        let unit = ContentUnit {
+            unit_id: "unit-1".into(),
+            asset_id: "asset-1".into(),
+            ordinal: 0,
+            kind: ContentUnitKind::Transcript,
+            text: "A source-backed statement".into(),
+            language: Some("en".into()),
+            location: ContentLocation {
+                time: Some(TimeRange { start_ms: 1_000, end_ms: 2_000 }),
+                ..Default::default()
+            },
+        };
+        let snapshot = ContentSnapshot { asset, units: vec![unit] };
+        snapshot.validate().unwrap();
+
+        let evidence = snapshot.evidence_for_unit("unit-1").unwrap();
+        assert_eq!(snapshot.resolve_evidence(&evidence).unwrap().text, "A source-backed statement");
+
+        let mut forged = evidence.clone();
+        forged.location.time = Some(TimeRange { start_ms: 9_000, end_ms: 10_000 });
+        assert_eq!(
+            snapshot.resolve_evidence(&forged),
+            Err("evidence location does not match source unit")
+        );
+        assert_eq!(
+            snapshot.evidence_for_unit("missing"),
+            Err("content unit not found")
+        );
+    }
+
+    #[test]
+    fn snapshot_rejects_foreign_assets_and_duplicate_unit_ids() {
+        let asset = ContentAsset {
+            schema_version: CONTENT_CONTRACT_VERSION,
+            asset_id: "asset-1".into(),
+            course_id: "course-1".into(),
+            title: "Lecture".into(),
+            modality: ContentModality::Video,
+            source: SourceDescriptor { adapter: "local_file".into(), external_id: None, canonical_uri: None },
+            content_hash: None,
+        };
+        let unit = ContentUnit {
+            unit_id: "unit-1".into(),
+            asset_id: "another-asset".into(),
+            ordinal: 0,
+            kind: ContentUnitKind::Transcript,
+            text: "Text".into(),
+            language: None,
+            location: ContentLocation::default(),
+        };
+        let foreign = ContentSnapshot { asset: asset.clone(), units: vec![unit.clone()] };
+        assert_eq!(foreign.validate(), Err("content unit belongs to a different asset"));
+
+        let mut duplicate = unit;
+        duplicate.asset_id = "asset-1".into();
+        let repeated = ContentSnapshot { asset, units: vec![duplicate.clone(), duplicate] };
+        assert_eq!(repeated.validate(), Err("duplicate content unit id"));
+    }
+
+    #[test]
     fn unsupported_contract_versions_are_rejected() {
         let asset = ContentAsset {
             schema_version: 99,
