@@ -32,7 +32,16 @@ import { useAiGeneration } from "@/lib/useAiGeneration";
 import { QUIZ_STYLES } from "@/lib/quizStyles";
 import { QuizSetDialog } from "./QuizSetDialog";
 
-const TYPES = ["single", "multi", "judge", "correct", "short"] as const;
+const TYPES = ["single", "multi", "judge", "fill", "correct", "short"] as const;
+
+function canonicalFillAnswer(value: string): string {
+  // 数理答案不能删除运算符、标点或大小写（1.2 与 12、A 与 a 含义可能不同）。
+  return value
+    .replace(/[！-～]/g, (char) => String.fromCharCode(char.charCodeAt(0) - 0xfee0))
+    .replace(/\s+/g, " ")
+    .replace(/\s*([=+*/^()\-])\s*/g, "$1")
+    .trim();
+}
 
 function answerText(answer: QuizQuestion["answer"], t: (key: string) => string): string {
   if (Array.isArray(answer)) return answer.join("、");
@@ -112,6 +121,7 @@ type AnswerState = {
   /** 判断题选的是「正确」还是「错误」。 */
   judged?: boolean;
   text?: string;
+  fillResults?: boolean[];
   grade?: QuizGrade;
 };
 
@@ -496,6 +506,23 @@ function QuestionCard({
     setFresh(true);
     onChange({ picked: draft, outcome: sameSet(chosen, expected) ? "correct" : "wrong" });
   }
+  function submitFill() {
+    if (typeof q.answer !== "string") return;
+    const expected = q.answer.split("|").map((group) => group.split(/\s+\/\s+/).map(canonicalFillAnswer).filter(Boolean));
+    const raw = (state.text ?? "").trim();
+    const given = raw.replace(/｜/g, "|").split("|");
+    const results = expected.map((alternatives, index) => {
+      const answer = canonicalFillAnswer(given[index] ?? "");
+      return given.length === expected.length && Boolean(answer) && alternatives.includes(answer);
+    });
+    const correct = results.filter(Boolean).length;
+    setFresh(true);
+    onChange({
+      fillResults: results,
+      outcome: correct === results.length ? "correct" : correct > 0 ? "partial" : "wrong",
+    });
+  }
+
 
   const isAnswer = (opt: string) => (Array.isArray(q.answer) ? q.answer.includes(opt) : q.answer === opt);
   const rowLook = (picked: boolean, right: boolean) =>
@@ -590,6 +617,17 @@ function QuestionCard({
         </div>
       )}
 
+      {q.type === "fill" && (
+        <textarea
+          aria-label={t("quiz.placeholders.fill")}
+          className="mt-3 min-h-[48px] w-full resize-y rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-input)] px-3 py-2 text-sm leading-relaxed text-[var(--text-strong)] outline-none transition placeholder:text-[var(--text-faint)] focus:border-[var(--accent)] disabled:text-[var(--text-normal)]"
+          placeholder={t("quiz.placeholders.fill")}
+          value={state.text ?? ""}
+          disabled={answered}
+          onChange={(event) => onChange({ text: event.target.value })}
+        />
+      )}
+
       {written && (
         <textarea
           aria-label={t(q.type === "correct" ? "quiz.placeholders.correct" : "quiz.placeholders.short")}
@@ -613,6 +651,11 @@ function QuestionCard({
           </button>
           {q.type === "multi" && (
             <Button type="button" size="sm" variant="primary" className="ca-touch-44" disabled={draft.length === 0} onClick={submitMulti}>
+              {t("quiz.submit")}
+            </Button>
+          )}
+          {q.type === "fill" && (
+            <Button type="button" size="sm" variant="primary" className="ca-touch-44" disabled={!(state.text ?? "").trim()} onClick={submitFill}>
               {t("quiz.submit")}
             </Button>
           )}
@@ -653,6 +696,11 @@ function QuestionCard({
             </div>
           )}
           {/* 选择题的正确项已经标在选项上；判断、改错、简答把答案写出来。 */}
+          {q.type === "fill" && state.fillResults && (
+            <p className="ca-t-xs text-[var(--text-muted)]">
+              {t("quiz.fillResult", { correct: state.fillResults.filter(Boolean).length, total: state.fillResults.length })}
+            </p>
+          )}
           {!q.options && (
             <Labeled label={written ? t("quiz.referenceLabel") : t("quiz.answerLabel")} action={q.explanation ? null : seekLink}>
               <MathText text={answerText(q.answer, t)} />
