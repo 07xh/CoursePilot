@@ -44,7 +44,7 @@ pub fn transcript_segments_to_content_units(
     segments: &[TranscriptSegment],
 ) -> Result<Vec<ContentUnit>, String> {
     let mut ordered = segments.iter().collect::<Vec<_>>();
-    ordered.sort_by_key(|segment| (segment.segment_idx, segment.id));
+    ordered.sort_by_key(|segment| (segment.start_ms, segment.segment_idx, segment.id));
 
     ordered
         .into_iter()
