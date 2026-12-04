@@ -10,7 +10,7 @@ use crate::commands::slides::SlideRow;
 use crate::commands::videos::Video;
 
 use super::content_model::{
-    ContentAsset, ContentLocation, ContentModality, ContentUnit, ContentUnitKind,
+    ContentAsset, ContentLocation, ContentModality, ContentSnapshot, ContentUnit, ContentUnitKind,
     SourceDescriptor, TimeRange, CONTENT_CONTRACT_VERSION,
 };
 
@@ -134,6 +134,22 @@ pub fn video_with_transcript_snapshot(
     let asset = video_to_content_asset(video)?;
     let units = transcript_segments_to_content_units(video, segments)?;
     Ok((asset, units))
+}
+
+/// Build one normalized view from the existing video, transcript, and slide OCR rows.
+/// The returned snapshot can validate and resolve evidence before it is passed to a
+/// retrieval or study-artifact consumer.
+pub fn video_content_snapshot(
+    video: &Video,
+    transcripts: &[TranscriptSegment],
+    slides: &[SlideRow],
+) -> Result<ContentSnapshot, String> {
+    let asset = video_to_content_asset(video)?;
+    let mut units = transcript_segments_to_content_units(video, transcripts)?;
+    units.extend(slide_rows_to_content_units(video, slides)?);
+    let snapshot = ContentSnapshot { asset, units };
+    snapshot.validate().map_err(str::to_owned)?;
+    Ok(snapshot)
 }
 
 fn source_adapter_key(source_type: &str, source_uri: Option<&str>) -> String {
@@ -371,6 +387,32 @@ mod tests {
         foreign.start_ms = 2_000;
         foreign.end_ms = Some(1_000);
         assert!(slide_rows_to_content_units(&video, std::slice::from_ref(&foreign)).is_err());
+    }
+
+    #[test]
+    fn unified_video_snapshot_combines_transcript_and_slide_evidence() {
+        let video = video("bilibili", Some("https://www.bilibili.com/video/BV1xx411c7mD"));
+        let transcripts = [segment(7, 0, 0, 1_000, "字幕内容")];
+        let slides = [SlideRow {
+            id: 3,
+            video_id: "video-1".into(),
+            image_path: "slide.jpg".into(),
+            composed_path: None,
+            start_ms: 0,
+            end_ms: Some(2_000),
+            page_no: 0,
+            ocr_text: Some("课件内容".into()),
+        }];
+
+        let snapshot = video_content_snapshot(&video, &transcripts, &slides).unwrap();
+        snapshot.validate().unwrap();
+        assert_eq!(snapshot.asset.asset_id, "video-1");
+        assert_eq!(snapshot.units.len(), 2);
+        let transcript_evidence = snapshot.evidence_for_unit("transcript:video-1:7").unwrap();
+        let slide_evidence = snapshot.evidence_for_unit("slide:video-1:3").unwrap();
+        assert_eq!(snapshot.resolve_evidence(&transcript_evidence).unwrap().text, "字幕内容");
+        assert_eq!(snapshot.resolve_evidence(&slide_evidence).unwrap().text, "课件内容");
+        assert_eq!(slide_evidence.location.page_number, Some(1));
     }
 
     #[test]
