@@ -33,7 +33,7 @@ function Copy-FirstMatch {
 # ffmpeg
 $ffmpegZip = Join-Path $tempDir "ffmpeg.zip"
 $ffmpegOut = Join-Path $tempDir "ffmpeg"
-Download-File "https://github.com/BtbN/FFmpeg-Builds/releases/latest/download/ffmpeg-master-latest-win64-gpl.zip" $ffmpegZip
+Download-File "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/latest/download/ffmpeg-master-latest-win64-gpl.zip" $ffmpegZip
 Expand-Archive -Path $ffmpegZip -DestinationPath $ffmpegOut -Force
 Copy-FirstMatch $ffmpegOut "ffmpeg.exe" (Join-Path $binaryDir "ffmpeg-$target.exe")
 

@@ -12,6 +12,8 @@ pub mod bilibili_extra;
 pub mod concepts;
 pub mod content_adapter;
 pub mod content_model;
+pub mod document_adapter;
+pub mod content_retrieval;
 pub mod crop_detect;
 pub mod deepseek_ocr;
 pub mod download;
