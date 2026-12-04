@@ -614,6 +614,7 @@ async fn run_all(
     slides_cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
     slides_done: tokio::sync::oneshot::Sender<()>,
     slides_abort: SlidesAbort,
+    task_registration: std::sync::Arc<crate::commands::courses::TaskRegistration>,
 ) -> AppResult<()> {
     let state = app.state::<AppState>();
     let db = state.db.clone();
@@ -689,7 +690,11 @@ async fn run_all(
         let video_id = video_id.clone();
         let jobs_list = jobs_list.clone();
         let slot = slot.clone();
+        let task_registration = task_registration.clone();
         let task = tauri::async_runtime::spawn(async move {
+            // Keep the shared workflow task registered until the independent
+            // slides branch also exits, including early returns from run_all.
+            let _task_registration = task_registration;
             run_slides_stage(&app, &db, &video_id, &jobs_list, &slides_cancel).await;
             let _ = slides_done.send(());
             drop(slot);
@@ -2329,10 +2334,11 @@ pub async fn cmd_process_video(app: AppHandle, video_id: String) -> AppResult<()
     // the existing ProcessingTasks map still owns abort handles for the main
     // future and its independently spawned slides branch.
     let workflow_task_id = crate::workflow::video_task_id(&video_id);
-    let task_registration = app
-        .state::<AppState>()
-        .register_task_if_free(&workflow_task_id)
-        .ok_or_else(|| AppError::Other("该视频的处理任务仍在运行".into()))?;
+    let task_registration = std::sync::Arc::new(
+        app.state::<AppState>()
+            .register_task_if_free(&workflow_task_id)
+            .ok_or_else(|| AppError::Other("该视频的处理任务仍在运行".into()))?,
+    );
 
     let task_app = app.clone();
     let task_video = video_id.clone();
@@ -2342,12 +2348,12 @@ pub async fn cmd_process_video(app: AppHandle, video_id: String) -> AppResult<()
     // Reuse the registry token as the slides branch cancellation signal so
     // cancellation state has one owner across the main and child task.
     let slides_cancel = task_registration.cancel_token();
+    let task_registration_for_run = task_registration.clone();
     let task_slides_cancel = slides_cancel.clone();
     let (slides_done_tx, slides_done_rx) = tokio::sync::oneshot::channel::<()>();
     let slides_abort: SlidesAbort = Default::default();
     let task_slides_abort = slides_abort.clone();
     let handle = tauri::async_runtime::spawn(async move {
-        let _task_registration = task_registration;
         let _ = start_rx.await;
         // 这次处理里的大模型调用（纠错、章节、摘要…）都记到这个视频上（设置里的「用量与花费」）。
         let scope = crate::usage_log::UsageScope::video(&task_video);
@@ -2359,6 +2365,7 @@ pub async fn cmd_process_video(app: AppHandle, video_id: String) -> AppResult<()
                 task_slides_cancel,
                 slides_done_tx,
                 task_slides_abort,
+                task_registration_for_run,
             ),
         )
         .await
