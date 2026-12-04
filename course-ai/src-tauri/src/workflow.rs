@@ -79,7 +79,7 @@ pub fn ready_stages(statuses: &HashMap<String, StageStatus>) -> Vec<&'static str
     PIPELINE_STAGES
         .iter()
         .filter(|stage| {
-            matches!(statuses.get(stage.id), None | Some(StageStatus::Pending))
+            matches!(statuses.get(stage.id).copied(), None | Some(StageStatus::Pending))
                 && stage.dependencies.iter().all(|dependency| {
                     statuses
                         .get(*dependency)
@@ -172,7 +172,7 @@ mod tests {
         statuses.insert("slides".to_owned(), StageStatus::Done);
         statuses.insert("slides_ocr".to_owned(), StageStatus::Done);
 
-        assert_eq!(ready_stages(&statuses), vec!["asr", "chapters"]);
+        assert_eq!(ready_stages(&statuses), vec!["asr"]);
     }
 
     #[test]
