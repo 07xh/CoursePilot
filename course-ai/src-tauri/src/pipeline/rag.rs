@@ -959,8 +959,7 @@ pub async fn answer(
     query: &str,
     history: &[ChatMessage],
 ) -> AppResult<RagAnswer> {
-    let segments = list_segments(db, video_id).await?;
-    let pages = list_slide_pages(db, video_id).await?;
+    let (segments, pages) = load_video_content_sources(db, video_id).await?;
     let prefix = lecture_prefix(db, provider, chat_model, video_id).await;
     let mut retrieved = if prefix.is_some() {
         // 有整节讲稿就不用「换个说法再搜」兜底：那一步多花一个来回，而模型已经看得到全文。
@@ -1287,8 +1286,7 @@ pub async fn answer_stream(
     on_event(AskEvent::Status {
         text: "正在检索相关片段…".into(),
     });
-    let segments = list_segments(db, video_id).await?;
-    let pages = list_slide_pages(db, video_id).await?;
+    let (segments, pages) = load_video_content_sources(db, video_id).await?;
     let prefix = lecture_prefix(db, provider, chat_model, video_id).await;
     let mut retrieved = if prefix.is_some() {
         // 有整节讲稿就不用「换个说法再搜」兜底：那一步多花一个来回，而模型已经看得到全文。
@@ -1584,8 +1582,7 @@ pub async fn course_answer_stream(
     let mut per_video = Vec::with_capacity(videos.len());
     let mut per_video_pages = Vec::with_capacity(videos.len());
     for (vid, title) in videos {
-        let segs = list_segments(db, vid).await?;
-        let pages = list_slide_pages(db, vid).await?;
+        let (segs, pages) = load_video_content_sources(db, vid).await?;
         per_video.push((vid.clone(), title.clone(), segs));
         per_video_pages.push((vid.clone(), title.clone(), pages));
     }
@@ -1685,6 +1682,122 @@ fn scored_segments(
         }
     }
     scored
+}
+
+/// Project the canonical content snapshot into the legacy retrieval structs.
+/// The snapshot is the source of truth for text, ordering and provenance; only the
+/// slide image path remains a presentation field looked up from the existing row.
+fn project_snapshot_to_rag_sources(
+    snapshot: crate::pipeline::content_model::ContentSnapshot,
+    slide_rows: &[crate::commands::slides::SlideRow],
+) -> AppResult<(Vec<TranscriptSegment>, Vec<SlidePage>)> {
+    use crate::pipeline::content_model::ContentUnitKind;
+
+    let mut segments = Vec::new();
+    let mut pages = Vec::new();
+
+    for unit in snapshot.units {
+        let time = unit.location.time.ok_or_else(|| {
+            crate::error::AppError::Other(format!(
+                "content unit {} has no time provenance",
+                unit.unit_id
+            ))
+        })?;
+        match unit.kind {
+            ContentUnitKind::Transcript => {
+                let id = unit
+                    .unit_id
+                    .rsplit(':')
+                    .next()
+                    .and_then(|value| value.parse::<i64>().ok())
+                    .ok_or_else(|| crate::error::AppError::Other(format!(
+                        "invalid transcript unit id {}",
+                        unit.unit_id
+                    )))?;
+                let segment_idx = i64::try_from(unit.ordinal).map_err(|_| {
+                    crate::error::AppError::Other("transcript ordinal exceeds i64".into())
+                })?;
+                segments.push(TranscriptSegment {
+                    id,
+                    video_id: unit.asset_id,
+                    segment_idx,
+                    start_ms: time.start_ms,
+                    end_ms: time.end_ms,
+                    text: unit.text,
+                });
+            }
+            ContentUnitKind::SlideText => {
+                let id = unit
+                    .unit_id
+                    .rsplit(':')
+                    .next()
+                    .and_then(|value| value.parse::<i64>().ok())
+                    .ok_or_else(|| crate::error::AppError::Other(format!(
+                        "invalid slide unit id {}",
+                        unit.unit_id
+                    )))?;
+                let row = slide_rows.iter().find(|row| row.id == id).ok_or_else(|| {
+                    crate::error::AppError::Other(format!(
+                        "slide image metadata missing for content unit {}",
+                        unit.unit_id
+                    ))
+                })?;
+                let page_number = unit.location.page_number.ok_or_else(|| {
+                    crate::error::AppError::Other(format!(
+                        "slide content unit {} has no page number",
+                        unit.unit_id
+                    ))
+                })?;
+                pages.push(SlidePage {
+                    page_no: i64::from(page_number - 1),
+                    start_ms: time.start_ms,
+                    end_ms: Some(time.end_ms),
+                    image_path: row.image_path.clone(),
+                    ocr_text: unit.text,
+                });
+            }
+            // Other content kinds are intentionally not treated as transcript/OCR.
+            _ => {}
+        }
+    }
+
+    segments.sort_by_key(|segment| (segment.segment_idx, segment.id));
+    pages.sort_by_key(|page| (page.page_no, page.start_ms));
+    Ok((segments, pages))
+}
+
+/// Load a video's existing rows through the source-neutral content adapter before
+/// exposing them to RAG. This keeps the legacy tables as persistence while making
+/// the versioned content contract the shared retrieval boundary.
+async fn load_video_content_sources(
+    db: &Db,
+    video_id: &str,
+) -> AppResult<(Vec<TranscriptSegment>, Vec<SlidePage>)> {
+    let video: crate::commands::videos::Video = sqlx::query_as(
+        "SELECT * FROM videos WHERE id=? AND deleted_at IS NULL",
+    )
+    .bind(video_id)
+    .fetch_optional(&db.pool)
+    .await?
+    .ok_or_else(|| crate::error::AppError::NotFound(format!("video {video_id}")))?;
+
+    let transcripts = list_segments(db, video_id).await?;
+    let slide_rows: Vec<crate::commands::slides::SlideRow> = sqlx::query_as(
+        "SELECT id,video_id,image_path,composed_path,start_ms,end_ms,page_no,ocr_text
+         FROM slides WHERE video_id=? ORDER BY page_no, start_ms",
+    )
+    .bind(video_id)
+    .fetch_all(&db.pool)
+    .await?;
+
+    let snapshot = crate::pipeline::content_adapter::video_content_snapshot(
+        &video,
+        &transcripts,
+        &slide_rows,
+    )
+    .map_err(crate::error::AppError::Other)?;
+
+    project_snapshot_to_rag_sources(snapshot, &slide_rows)
 }
 
 /// 一页课件及其认出来的文字。板书上的公式、定义、专有名词常常写了不念，
@@ -1868,8 +1981,7 @@ pub async fn keyword_search(
     query: &str,
     limit: usize,
 ) -> AppResult<Vec<Citation>> {
-    let segments = list_segments(db, video_id).await?;
-    let pages = list_slide_pages(db, video_id).await?;
+    let (segments, pages) = load_video_content_sources(db, video_id).await?;
     let weights = weigh_terms(query, &segments, &pages);
     let mut hits: Vec<Hit> = scored_segments(&segments, &weights)
         .into_iter()
@@ -3602,6 +3714,95 @@ mod tests {
         assert_eq!(cites.len(), 1);
         assert_eq!(cites[0].slide_page, Some(2));
         assert_eq!(cites[0].video_id.as_deref(), Some("v1"));
+    }
+}
+
+#[cfg(test)]
+mod normalized_content_source_tests {
+    use super::*;
+    use crate::pipeline::content_model::{
+        ContentAsset, ContentLocation, ContentModality, ContentSnapshot, ContentUnit,
+        ContentUnitKind, SourceDescriptor, TimeRange, CONTENT_CONTRACT_VERSION,
+    };
+
+    fn snapshot() -> ContentSnapshot {
+        ContentSnapshot {
+            asset: ContentAsset {
+                schema_version: CONTENT_CONTRACT_VERSION,
+                asset_id: "video-1".into(),
+                course_id: "course-1".into(),
+                title: "Calculus".into(),
+                modality: ContentModality::Video,
+                source: SourceDescriptor {
+                    adapter: "local_file".into(),
+                    external_id: None,
+                    canonical_uri: None,
+                },
+                content_hash: None,
+            },
+            units: vec![
+                ContentUnit {
+                    unit_id: "transcript:video-1:7".into(),
+                    asset_id: "video-1".into(),
+                    ordinal: 3,
+                    kind: ContentUnitKind::Transcript,
+                    text: "极限的定义".into(),
+                    language: Some("zh".into()),
+                    location: ContentLocation {
+                        time: Some(TimeRange { start_ms: 1_000, end_ms: 2_000 }),
+                        page_number: None,
+                        section_path: Vec::new(),
+                    },
+                },
+                ContentUnit {
+                    unit_id: "slide:video-1:9".into(),
+                    asset_id: "video-1".into(),
+                    ordinal: 0,
+                    kind: ContentUnitKind::SlideText,
+                    text: "ε-δ 定义".into(),
+                    language: None,
+                    location: ContentLocation {
+                        time: Some(TimeRange { start_ms: 2_500, end_ms: 3_000 }),
+                        page_number: Some(2),
+                        section_path: Vec::new(),
+                    },
+                },
+            ],
+        }
+    }
+
+    #[test]
+    fn normalized_snapshot_projects_to_existing_rag_sources_with_provenance() {
+        let rows = vec![crate::commands::slides::SlideRow {
+            id: 9,
+            video_id: "video-1".into(),
+            image_path: "/slides/2.png".into(),
+            composed_path: None,
+            start_ms: 2_500,
+            end_ms: Some(3_000),
+            page_no: 1,
+            ocr_text: Some("ε-δ 定义".into()),
+        }];
+
+        let (segments, pages) = project_snapshot_to_rag_sources(snapshot(), &rows).unwrap();
+        assert_eq!(segments.len(), 1);
+        assert_eq!(segments[0].id, 7);
+        assert_eq!(segments[0].segment_idx, 3);
+        assert_eq!(segments[0].start_ms, 1_000);
+        assert_eq!(segments[0].text, "极限的定义");
+
+        assert_eq!(pages.len(), 1);
+        assert_eq!(pages[0].page_no, 1);
+        assert_eq!(pages[0].start_ms, 2_500);
+        assert_eq!(pages[0].end_ms, Some(3_000));
+        assert_eq!(pages[0].image_path, "/slides/2.png");
+        assert_eq!(pages[0].ocr_text, "ε-δ 定义");
+    }
+
+    #[test]
+    fn normalized_snapshot_rejects_missing_slide_metadata() {
+        let error = project_snapshot_to_rag_sources(snapshot(), &[]).unwrap_err();
+        assert!(error.to_string().contains("slide image metadata missing"));
     }
 }
 
