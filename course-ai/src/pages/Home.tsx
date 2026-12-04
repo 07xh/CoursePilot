@@ -559,6 +559,15 @@ export function Home() {
 
 
   const isWorkbenchView = !!selectedVideo && !showSettings && !showRecycleBin && !showDashboard && !queueOpen;
+  // 复用文稿面板的查询缓存；关闭精听时不额外轮询。
+  const { data: listeningSegments, isError: listeningError, isPending: listeningLoading } = useQuery({
+    ...queries.transcripts(selectedVideoId ?? ""),
+    enabled: listeningOpen && isWorkbenchView && !!selectedVideoId,
+  });
+  useEffect(() => {
+    setListeningOpen(false);
+  }, [selectedVideoId]);
+
   // 桌面：进入某个视频的工作台会话后，即便在主区叠开设置/回收站/控制台/队列整页，
   // 左侧仍保持窄工具栏（rail），不回退成首页的宽侧栏——设置只是覆盖主区，会话仍在。
   const inVideoSession = !!selectedVideo;
@@ -813,7 +822,12 @@ export function Home() {
           title={selectedVideo.title}
           courseName={selectedCourse?.name ?? null}
           currentMs={playerMs}
-          lines={[]}
+          lines={(listeningSegments ?? [])
+            .filter((segment) => segment.text.trim() !== "")
+            .map((segment) => ({ id: String(segment.id), startMs: segment.start_ms, text: segment.text }))
+            .sort((a, b) => a.startMs - b.startMs)}
+          loading={listeningLoading}
+          loadError={listeningError}
           onSeekMs={(ms) => usePlayer.getState().requestSeek(ms)}
           onClose={() => setListeningOpen(false)}
         />
