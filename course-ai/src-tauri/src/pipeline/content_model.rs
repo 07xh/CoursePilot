@@ -149,6 +149,63 @@ impl EvidenceRef {
     }
 }
 
+/// A complete, validated in-memory view of one source asset and its normalized units.
+/// This is not a persistence model; adapters can build it from existing tables without
+/// duplicating stored data.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContentSnapshot {
+    pub asset: ContentAsset,
+    pub units: Vec<ContentUnit>,
+}
+
+impl ContentSnapshot {
+    pub fn validate(&self) -> Result<(), &'static str> {
+        self.asset.validate()?;
+        let mut unit_ids = std::collections::HashSet::with_capacity(self.units.len());
+        for unit in &self.units {
+            unit.validate()?;
+            if unit.asset_id != self.asset.asset_id {
+                return Err("content unit belongs to a different asset");
+            }
+            if !unit_ids.insert(unit.unit_id.as_str()) {
+                return Err("duplicate content unit id");
+            }
+        }
+        Ok(())
+    }
+
+    /// Create a citation only from a unit that exists in this validated snapshot.
+    pub fn evidence_for_unit(&self, unit_id: &str) -> Result<EvidenceRef, &'static str> {
+        let unit = self
+            .units
+            .iter()
+            .find(|unit| unit.unit_id == unit_id)
+            .ok_or("content unit not found")?;
+        Ok(EvidenceRef {
+            asset_id: self.asset.asset_id.clone(),
+            unit_id: unit.unit_id.clone(),
+            location: unit.location.clone(),
+        })
+    }
+
+    /// Resolve an evidence pointer and reject altered or mismatched provenance.
+    pub fn resolve_evidence(&self, evidence: &EvidenceRef) -> Result<&ContentUnit, &'static str> {
+        evidence.validate()?;
+        if evidence.asset_id != self.asset.asset_id {
+            return Err("evidence belongs to a different asset");
+        }
+        let unit = self
+            .units
+            .iter()
+            .find(|unit| unit.unit_id == evidence.unit_id)
+            .ok_or("evidence unit not found")?;
+        if evidence.location != unit.location {
+            return Err("evidence location does not match source unit");
+        }
+        Ok(unit)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -223,6 +280,80 @@ mod tests {
         assert!(unit.validate().is_ok());
         unit.text.clear();
         assert!(unit.validate().is_err());
+    }
+
+    #[test]
+    fn snapshot_resolves_only_exact_source_evidence() {
+        let asset = ContentAsset {
+            schema_version: CONTENT_CONTRACT_VERSION,
+            asset_id: "asset-1".into(),
+            course_id: "course-1".into(),
+            title: "Lecture".into(),
+            modality: ContentModality::Video,
+            source: SourceDescriptor {
+                adapter: "local_file".into(),
+                external_id: None,
+                canonical_uri: None,
+            },
+            content_hash: None,
+        };
+        let unit = ContentUnit {
+            unit_id: "unit-1".into(),
+            asset_id: "asset-1".into(),
+            ordinal: 0,
+            kind: ContentUnitKind::Transcript,
+            text: "A source-backed statement".into(),
+            language: Some("en".into()),
+            location: ContentLocation {
+                time: Some(TimeRange { start_ms: 1_000, end_ms: 2_000 }),
+                ..Default::default()
+            },
+        };
+        let snapshot = ContentSnapshot { asset, units: vec![unit] };
+        snapshot.validate().unwrap();
+
+        let evidence = snapshot.evidence_for_unit("unit-1").unwrap();
+        assert_eq!(snapshot.resolve_evidence(&evidence).unwrap().text, "A source-backed statement");
+
+        let mut forged = evidence.clone();
+        forged.location.time = Some(TimeRange { start_ms: 9_000, end_ms: 10_000 });
+        assert_eq!(
+            snapshot.resolve_evidence(&forged),
+            Err("evidence location does not match source unit")
+        );
+        assert_eq!(
+            snapshot.evidence_for_unit("missing"),
+            Err("content unit not found")
+        );
+    }
+
+    #[test]
+    fn snapshot_rejects_foreign_assets_and_duplicate_unit_ids() {
+        let asset = ContentAsset {
+            schema_version: CONTENT_CONTRACT_VERSION,
+            asset_id: "asset-1".into(),
+            course_id: "course-1".into(),
+            title: "Lecture".into(),
+            modality: ContentModality::Video,
+            source: SourceDescriptor { adapter: "local_file".into(), external_id: None, canonical_uri: None },
+            content_hash: None,
+        };
+        let unit = ContentUnit {
+            unit_id: "unit-1".into(),
+            asset_id: "another-asset".into(),
+            ordinal: 0,
+            kind: ContentUnitKind::Transcript,
+            text: "Text".into(),
+            language: None,
+            location: ContentLocation::default(),
+        };
+        let foreign = ContentSnapshot { asset: asset.clone(), units: vec![unit.clone()] };
+        assert_eq!(foreign.validate(), Err("content unit belongs to a different asset"));
+
+        let mut duplicate = unit;
+        duplicate.asset_id = "asset-1".into();
+        let repeated = ContentSnapshot { asset, units: vec![duplicate.clone(), duplicate] };
+        assert_eq!(repeated.validate(), Err("duplicate content unit id"));
     }
 
     #[test]
