@@ -614,6 +614,7 @@ async fn run_all(
     slides_cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
     slides_done: tokio::sync::oneshot::Sender<()>,
     slides_abort: SlidesAbort,
+    task_registration: std::sync::Arc<crate::commands::courses::TaskRegistration>,
 ) -> AppResult<()> {
     let state = app.state::<AppState>();
     let db = state.db.clone();
@@ -689,7 +690,11 @@ async fn run_all(
         let video_id = video_id.clone();
         let jobs_list = jobs_list.clone();
         let slot = slot.clone();
+        let task_registration = task_registration.clone();
         let task = tauri::async_runtime::spawn(async move {
+            // Keep the shared workflow task registered until the independent
+            // slides branch also exits, including early returns from run_all.
+            let _task_registration = task_registration;
             run_slides_stage(&app, &db, &video_id, &jobs_list, &slides_cancel).await;
             let _ = slides_done.send(());
             drop(slot);
@@ -1334,7 +1339,20 @@ async fn run_slides_stage(
             .await
             .unwrap_or(0) as usize
     } else {
-        let _ = jobs::start(db, &extract_job.id).await;
+        if let Err(error) = jobs::start(db, &extract_job.id).await {
+            let message = error.to_string();
+            let _ = jobs::fail(db, &extract_job.id, &message).await;
+            emit_stage(
+                app,
+                video_id,
+                &extract_job.id,
+                "slides",
+                "failed",
+                0.0,
+                Some(&message),
+            );
+            return;
+        }
         emit_stage(
             app,
             video_id,
@@ -1434,7 +1452,20 @@ async fn run_slides_stage(
         return;
     }
 
-    let _ = jobs::start(db, &ocr_job.id).await;
+    if let Err(error) = jobs::start(db, &ocr_job.id).await {
+        let message = error.to_string();
+        let _ = jobs::fail(db, &ocr_job.id, &message).await;
+        emit_stage(
+            app,
+            video_id,
+            &ocr_job.id,
+            "slides_ocr",
+            "failed",
+            0.0,
+            Some(&message),
+        );
+        return;
+    }
     emit_stage(
         app,
         video_id,
@@ -1615,7 +1646,21 @@ async fn run_crop_stage(
         return;
     };
     // 拿到了探测的独占权：自己测一遍（可被 cmd_cancel_crop_detect 收掉）。
-    let _ = jobs::start(db, &crop_job.id).await;
+    if let Err(error) = jobs::start(db, &crop_job.id).await {
+        let message = error.to_string();
+        let _ = jobs::fail(db, &crop_job.id, &message).await;
+        emit_stage(
+            app,
+            video_id,
+            &crop_job.id,
+            "crop",
+            "failed",
+            0.0,
+            Some(&message),
+        );
+        state.unregister_cancel(&key, &cancel);
+        return;
+    }
     emit_stage(
         app,
         video_id,
@@ -1889,7 +1934,12 @@ async fn run_ai_followups(
             );
             continue;
         }
-        let _ = jobs::start(db, &job.id).await;
+        if let Err(error) = jobs::start(db, &job.id).await {
+            let message = error.to_string();
+            let _ = jobs::fail(db, &job.id, &message).await;
+            emit_stage(app, video_id, &job.id, stage, "failed", 0.0, Some(&message));
+            continue;
+        }
         emit_stage(
             app,
             video_id,
@@ -2116,10 +2166,6 @@ type SlidesAbort = std::sync::Arc<std::sync::Mutex<Option<tokio::task::AbortHand
 const STOP_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
 
 impl ProcessingTasks {
-    fn video_ids(&self) -> Vec<String> {
-        self.tasks.lock().unwrap().keys().cloned().collect()
-    }
-
     fn take(&self, video_id: &str) -> Option<ProcessingTask> {
         self.tasks.lock().unwrap().remove(video_id)
     }
@@ -2142,11 +2188,8 @@ impl ProcessingTasks {
 
 /// 某视频的流水线是否还在跑（批量导入的处理调度据此决定什么时候起下一个）。
 pub fn is_processing(app: &AppHandle, video_id: &str) -> bool {
-    app.state::<ProcessingTasks>()
-        .tasks
-        .lock()
-        .unwrap()
-        .contains_key(video_id)
+    let task_id = crate::workflow::video_task_id(video_id);
+    app.state::<AppState>().is_running(&task_id)
 }
 
 /// 停掉某视频正在跑的处理。**必须在有限时间内返回**：调用方（取消、删除、重新处理）
@@ -2173,8 +2216,8 @@ async fn stop_processing_task(task: ProcessingTask) {
 #[tauri::command]
 pub async fn cmd_list_processing_videos(app: AppHandle) -> AppResult<Vec<Video>> {
     let active_ids: HashSet<String> = app
-        .state::<ProcessingTasks>()
-        .video_ids()
+        .state::<AppState>()
+        .active_video_ids()
         .into_iter()
         .collect();
     let db = app.state::<AppState>().db.clone();
@@ -2286,12 +2329,26 @@ pub async fn cmd_process_video(app: AppHandle, video_id: String) -> AppResult<()
     if let Some(old) = tasks.take(&video_id) {
         stop_processing_task(old).await;
     }
+    // Register video processing in the shared workflow task registry. The
+    // registration guard owns the cancellation token until the main run exits;
+    // the existing ProcessingTasks map still owns abort handles for the main
+    // future and its independently spawned slides branch.
+    let workflow_task_id = crate::workflow::video_task_id(&video_id);
+    let task_registration = std::sync::Arc::new(
+        app.state::<AppState>()
+            .register_task_if_free(&workflow_task_id)
+            .ok_or_else(|| AppError::Other("该视频的处理任务仍在运行".into()))?,
+    );
+
     let task_app = app.clone();
     let task_video = video_id.clone();
     let run_id = Uuid::new_v4().to_string();
     let task_run_id = run_id.clone();
     let (start_tx, start_rx) = tokio::sync::oneshot::channel::<()>();
-    let slides_cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    // Reuse the registry token as the slides branch cancellation signal so
+    // cancellation state has one owner across the main and child task.
+    let slides_cancel = task_registration.cancel_token();
+    let task_registration_for_run = task_registration.clone();
     let task_slides_cancel = slides_cancel.clone();
     let (slides_done_tx, slides_done_rx) = tokio::sync::oneshot::channel::<()>();
     let slides_abort: SlidesAbort = Default::default();
@@ -2308,6 +2365,7 @@ pub async fn cmd_process_video(app: AppHandle, video_id: String) -> AppResult<()
                 task_slides_cancel,
                 slides_done_tx,
                 task_slides_abort,
+                task_registration_for_run,
             ),
         )
         .await
@@ -2354,6 +2412,10 @@ pub async fn cmd_recorrect_transcript(
 pub async fn cancel_processing(app: &AppHandle, video_id: &str) -> AppResult<()> {
     let tasks = app.state::<ProcessingTasks>();
     let _transition = tasks.transition.lock().await;
+    // Set the canonical workflow cancellation token first. The legacy handle
+    // owner below still performs bounded shutdown of both task branches.
+    let workflow_task_id = crate::workflow::video_task_id(video_id);
+    app.state::<AppState>().cancel(&workflow_task_id);
     // 已提取的页与已认出的文字都留在库里，下次续跑。
     if let Some(task) = tasks.take(video_id) {
         stop_processing_task(task).await;
@@ -2690,7 +2752,10 @@ mod tests {
             .await
             .unwrap();
         let job_list = jobs::ensure_jobs(&db, &video.id).await.unwrap();
+        let crop = job_list.iter().find(|job| job.stage == "crop").unwrap();
         let audio = job_list.iter().find(|job| job.stage == "audio").unwrap();
+        jobs::start(&db, &crop.id).await.unwrap();
+        jobs::finish(&db, &crop.id).await.unwrap();
         jobs::start(&db, &audio.id).await.unwrap();
 
         recover_interrupted_processing(&db).await.unwrap();

@@ -69,8 +69,33 @@ pub const STAGE_IDS: &[&str] = &[
     "mindmap",
 ];
 
+/// Stable registry identity for a video-processing workflow run.
+/// The same key is used by start, cancellation, and the task lifecycle registry.
+pub fn video_task_id(video_id: &str) -> String {
+    format!("workflow:video:{video_id}")
+}
+
 pub fn stage_spec(stage_id: &str) -> Option<&'static StageSpec> {
     PIPELINE_STAGES.iter().find(|stage| stage.id == stage_id)
+}
+
+/// Whether all prerequisites for a stage are settled. Both successful
+/// completion and intentional skip/cancellation satisfy a dependency; failure,
+/// running, pending, and missing prerequisites do not.
+pub fn dependencies_satisfied(
+    stage_id: &str,
+    statuses: &HashMap<String, StageStatus>,
+) -> bool {
+    let Some(stage) = stage_spec(stage_id) else {
+        return false;
+    };
+    stage.dependencies.iter().all(|dependency| {
+        statuses
+            .get(*dependency)
+            .copied()
+            .map(StageStatus::satisfies_dependency)
+            .unwrap_or(false)
+    })
 }
 
 /// Return pending stages whose prerequisites have all completed or been
@@ -80,13 +105,7 @@ pub fn ready_stages(statuses: &HashMap<String, StageStatus>) -> Vec<&'static str
         .iter()
         .filter(|stage| {
             matches!(statuses.get(stage.id).copied(), None | Some(StageStatus::Pending))
-                && stage.dependencies.iter().all(|dependency| {
-                    statuses
-                        .get(*dependency)
-                        .copied()
-                        .map(StageStatus::satisfies_dependency)
-                        .unwrap_or(false)
-                })
+                && dependencies_satisfied(stage.id, statuses)
         })
         .map(|stage| stage.id)
         .collect()
@@ -155,6 +174,26 @@ mod tests {
     }
 
     #[test]
+    fn dependency_guard_accepts_done_and_intentionally_canceled_prerequisites() {
+        let mut statuses = HashMap::new();
+        statuses.insert("crop".to_owned(), StageStatus::Pending);
+        assert!(!dependencies_satisfied("audio", &statuses));
+        statuses.insert("crop".to_owned(), StageStatus::Running);
+        assert!(!dependencies_satisfied("audio", &statuses));
+        statuses.insert("crop".to_owned(), StageStatus::Done);
+        assert!(dependencies_satisfied("audio", &statuses));
+        statuses.insert("audio".to_owned(), StageStatus::Canceled);
+        assert!(dependencies_satisfied("asr", &statuses));
+        statuses.insert("asr".to_owned(), StageStatus::Canceled);
+        statuses.insert("slides".to_owned(), StageStatus::Done);
+        statuses.insert("slides_ocr".to_owned(), StageStatus::Canceled);
+        assert!(dependencies_satisfied("chapters", &statuses));
+        statuses.insert("audio".to_owned(), StageStatus::Failed);
+        assert!(!dependencies_satisfied("asr", &statuses));
+        assert!(!dependencies_satisfied("unknown-stage", &statuses));
+    }
+
+    #[test]
     fn failed_or_missing_prerequisites_block_downstream_stages() {
         let mut statuses = HashMap::new();
         statuses.insert("crop".to_owned(), StageStatus::Done);
@@ -173,6 +212,13 @@ mod tests {
         statuses.insert("slides_ocr".to_owned(), StageStatus::Done);
 
         assert_eq!(ready_stages(&statuses), vec!["asr"]);
+    }
+
+    #[test]
+    fn video_task_identity_is_stable_and_namespaced() {
+        assert_eq!(video_task_id("video-1"), "workflow:video:video-1");
+        assert_ne!(video_task_id("video-1"), "video-1");
+        assert_ne!(video_task_id("video-1"), video_task_id("video-2"));
     }
 
     #[test]

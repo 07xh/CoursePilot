@@ -74,6 +74,32 @@ pub async fn ensure_crop_job(db: &Db, video_id: &str) -> AppResult<()> {
 }
 
 pub async fn start(db: &Db, job_id: &str) -> AppResult<()> {
+    let (video_id, stage): (String, String) = sqlx::query_as(
+        "SELECT video_id, stage FROM processing_jobs WHERE id=?",
+    )
+    .bind(job_id)
+    .fetch_optional(&db.pool)
+    .await?
+    .ok_or_else(|| crate::error::AppError::NotFound(format!("processing job {job_id}")))?;
+
+    let statuses = sqlx::query_as::<_, (String, String)>(
+        "SELECT stage, status FROM processing_jobs WHERE video_id=?",
+    )
+    .bind(&video_id)
+    .fetch_all(&db.pool)
+    .await?
+    .into_iter()
+    .filter_map(|(stage, status)| {
+        crate::workflow::StageStatus::from_db(&status).map(|status| (stage, status))
+    })
+    .collect::<std::collections::HashMap<_, _>>();
+
+    if !crate::workflow::dependencies_satisfied(&stage, &statuses) {
+        return Err(crate::error::AppError::Pipeline(format!(
+            "cannot start workflow stage '{stage}': prerequisites are not complete"
+        )));
+    }
+
     sqlx::query(
         "UPDATE processing_jobs
          SET status='running', progress=0.0, message=NULL, started_at=?, finished_at=NULL
@@ -193,7 +219,13 @@ mod tests {
             assert_eq!(job.status, "pending");
         }
 
+        let crop = jobs.iter().find(|job| job.stage == "crop").unwrap();
         let audio = jobs.iter().find(|job| job.stage == "audio").unwrap();
+
+        // A stage cannot start before its declared prerequisite has settled.
+        assert!(start(&db, &audio.id).await.is_err());
+        start(&db, &crop.id).await.unwrap();
+        finish(&db, &crop.id).await.unwrap();
         start(&db, &audio.id).await.unwrap();
         update_progress(&db, &audio.id, 0.5, Some("halfway"))
             .await

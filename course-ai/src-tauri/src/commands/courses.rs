@@ -65,6 +65,21 @@ impl AppState {
         self.task_cancels.lock().unwrap().contains_key(id)
     }
 
+    /// Return active video workflow IDs from the canonical task registry.
+    /// Execution handles remain in ProcessingTasks, but task visibility comes
+    /// from this shared registry so video and non-video work use one lifecycle.
+    pub fn active_video_ids(&self) -> Vec<String> {
+        let mut ids = self
+            .task_cancels
+            .lock()
+            .unwrap()
+            .keys()
+            .filter_map(|id| id.strip_prefix("workflow:video:").map(str::to_owned))
+            .collect::<Vec<_>>();
+        ids.sort();
+        ids
+    }
+
     /// 置位对应请求的取消标志（通用；不存在则忽略）。问答与课程知识分析共用此登记表。
     pub fn cancel(&self, id: &str) {
         if let Some(flag) = self.task_cancels.lock().unwrap().get(id) {
@@ -612,16 +627,50 @@ mod tests {
         use std::sync::atomic::Ordering;
         let state = AppState::new(fresh_db().await);
 
-        let first = state.register_task_if_free("workflow:video-1:notes").unwrap();
+        let task_id = crate::workflow::video_task_id("video-1");
+        let first = state.register_task_if_free(&task_id).unwrap();
         let cancel = first.cancel_token();
-        assert!(state.register_task_if_free("workflow:video-1:notes").is_none());
+        assert!(state.register_task_if_free(&task_id).is_none());
+        assert!(state.is_running(&task_id));
 
-        state.cancel("workflow:video-1:notes");
+        state.cancel(&task_id);
         assert!(cancel.load(Ordering::SeqCst));
 
         drop(first);
-        let next = state.register_task_if_free("workflow:video-1:notes");
+        let next = state.register_task_if_free(&task_id);
         assert!(next.is_some());
+    }
+
+    #[tokio::test]
+    async fn shared_video_registration_lives_until_all_pipeline_branches_release_it() {
+        let state = AppState::new(fresh_db().await);
+        let task_id = crate::workflow::video_task_id("video-1");
+        let registration = std::sync::Arc::new(state.register_task_if_free(&task_id).unwrap());
+        let slides_branch = registration.clone();
+
+        drop(registration);
+        assert!(state.is_running(&task_id));
+
+        drop(slides_branch);
+        assert!(!state.is_running(&task_id));
+    }
+
+    #[tokio::test]
+    async fn active_video_ids_are_read_from_shared_task_registry() {
+        let state = AppState::new(fresh_db().await);
+        let first_id = crate::workflow::video_task_id("video-b");
+        let second_id = crate::workflow::video_task_id("video-a");
+        let first = state.register_task_if_free(&first_id).unwrap();
+        let second = state.register_task_if_free(&second_id).unwrap();
+        let other = state.register_task_if_free("rag:request-1").unwrap();
+
+        assert_eq!(state.active_video_ids(), vec!["video-a", "video-b"]);
+
+        drop(first);
+        assert_eq!(state.active_video_ids(), vec!["video-a"]);
+        drop(second);
+        drop(other);
+        assert!(state.active_video_ids().is_empty());
     }
 
     #[tokio::test]
