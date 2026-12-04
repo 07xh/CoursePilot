@@ -374,6 +374,7 @@ export function Home() {
   const feynmanRequest = useFeynman((state) => state.request);
   // 助手要知道「播到哪儿了」，「跳到刚才那句」这类话才落得下去。
   const playerMs = usePlayer((s) => s.currentMs);
+  const listeningPlaying = usePlayer((s) => !!selectedVideoId && s.playingVideoId === selectedVideoId);
   const assistantContext = buildAssistantContext(selectedCourseId, selectedVideo, playerMs);
   useEffect(() => {
     if (pendingSeek && pendingSeek.videoId !== selectedVideoId) {
@@ -822,10 +823,12 @@ export function Home() {
           title={selectedVideo.title}
           courseName={selectedCourse?.name ?? null}
           currentMs={playerMs}
+          playing={listeningPlaying}
+          onTogglePlay={() => usePlayer.getState().requestPlayToggle(selectedVideo.id)}
           lines={(listeningSegments ?? [])
             .filter((segment) => segment.text.trim() !== "")
-            .map((segment) => ({ id: String(segment.id), startMs: segment.start_ms, text: segment.text }))
-            .sort((a, b) => a.startMs - b.startMs)}
+            .map((segment) => ({ id: String(segment.id), start_ms: segment.start_ms, end_ms: segment.end_ms, text: segment.text }))
+            .sort((a, b) => a.start_ms - b.start_ms)}
           loading={listeningLoading}
           loadError={listeningError}
           onSeekMs={(ms) => usePlayer.getState().requestSeek(ms)}

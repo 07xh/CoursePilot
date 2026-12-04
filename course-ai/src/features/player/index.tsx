@@ -158,6 +158,21 @@ export function VideoPlayer({
     handledPauseRef.current = pauseRequest;
     ref.current?.pause();
   }, [pauseRequest]);
+  // 精听与普通工作台共享这一媒体元素，订阅同步处理用户点击，避免丢失播放手势。
+  useEffect(() => {
+    const unsubscribe = usePlayer.subscribe((state, previous) => {
+      const request = state.playToggleRequest;
+      if (!request || request === previous.playToggleRequest || request.videoId !== videoId) return;
+      const video = ref.current;
+      if (!video) return;
+      if (video.paused) void video.play()?.catch(() => undefined);
+      else video.pause();
+    });
+    return () => {
+      unsubscribe();
+      usePlayer.getState().setVideoPlaying(videoId, false);
+    };
+  }, [videoId]);
   // 父组件每次渲染都传一个新的内联回调；放进 ref，免得轮询跟着父组件重渲染一遍遍重启。
   const onTranscodedRef = useRef(onTranscoded);
   onTranscodedRef.current = onTranscoded;
@@ -760,9 +775,13 @@ export function VideoPlayer({
                 }
               }
             }}
-            onLoadStart={(event) => watchRemoteLoad(event.currentTarget)}
+            onLoadStart={(event) => {
+              usePlayer.getState().setVideoPlaying(videoId, false);
+              watchRemoteLoad(event.currentTarget);
+            }}
             onEnded={(event) => playbackTools.handleEnded(event.currentTarget)}
             onError={(event) => {
+              usePlayer.getState().setVideoPlaying(videoId, false);
               window.clearTimeout(stallTimerRef.current);
               // code 4 = MEDIA_ERR_SRC_NOT_SUPPORTED：这类失败九成是编码问题，
               // 问一下后端这条片到底是什么编码，好让提示能落地。
@@ -857,11 +876,13 @@ export function VideoPlayer({
             onCanPlay={markPlayable}
             onPlay={(event) => {
               setPlaying(true);
+              usePlayer.getState().setVideoPlaying(videoId, true);
               scheduleHideControls();
               watchRemoteLoad(event.currentTarget);
             }}
             onPause={(event) => {
               setPlaying(false);
+              usePlayer.getState().setVideoPlaying(videoId, false);
               setControlsVisible(true);
               clearHideTimer();
               const t = event.currentTarget.currentTime;
