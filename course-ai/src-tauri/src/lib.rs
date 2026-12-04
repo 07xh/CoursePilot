@@ -18,6 +18,7 @@ pub mod storage;
 pub mod sync;
 mod usage_log;
 pub mod webdav_import;
+pub mod workflow;
 
 use crate::commands::ai::{
     cmd_delete_quiz_set, cmd_detect_ollama, cmd_generate_ai, cmd_get_chapters, cmd_get_highlights,
