@@ -20,78 +20,93 @@ pub struct ContentMatch {
     pub text: String,
 }
 
-/// Search all text-bearing units in a snapshot.
+/// Search one or more source snapshots with one shared corpus-wide IDF model.
 ///
-/// Each unit is treated as one retrieval document for IDF purposes. Empty queries and
-/// invalid snapshots return no results / an error respectively. Ties are stable:
-/// source order (ordinal) then unit ID, so repeated runs are deterministic.
-pub fn search_snapshot(
-    snapshot: &ContentSnapshot,
+/// A unit is one retrieval document. When several course assets are supplied, term
+/// rarity is calculated across all of them, not independently per file. The source
+/// order supplied by the caller is the deterministic tie-break after relevance.
+pub fn search_snapshots(
+    snapshots: &[ContentSnapshot],
     query: &str,
     limit: usize,
 ) -> Result<Vec<ContentMatch>, String> {
-    snapshot.validate().map_err(str::to_owned)?;
+    for snapshot in snapshots {
+        snapshot.validate().map_err(str::to_owned)?;
+    }
     let terms = query_terms(query);
-    if terms.is_empty() || limit == 0 {
+    if terms.is_empty() || limit == 0 || snapshots.is_empty() {
         return Ok(Vec::new());
     }
 
-    let searchable: Vec<_> = snapshot
-        .units
+    let searchable: Vec<_> = snapshots
         .iter()
-        .filter(|unit| {
-            matches!(
-                unit.kind,
-                ContentUnitKind::Transcript
-                    | ContentUnitKind::Subtitle
-                    | ContentUnitKind::SlideText
-                    | ContentUnitKind::DocumentText
-                    | ContentUnitKind::Note
-                    | ContentUnitKind::Question
-            )
+        .enumerate()
+        .flat_map(|(source_index, snapshot)| {
+            snapshot.units.iter().filter_map(move |unit| {
+                matches!(
+                    unit.kind,
+                    ContentUnitKind::Transcript
+                        | ContentUnitKind::Subtitle
+                        | ContentUnitKind::SlideText
+                        | ContentUnitKind::DocumentText
+                        | ContentUnitKind::Note
+                        | ContentUnitKind::Question
+                )
+                .then_some((source_index, snapshot, unit))
+            })
         })
         .collect();
 
     let mut builder = TermWeights::builder(terms);
-    for unit in &searchable {
+    for (_, _, unit) in &searchable {
         builder.add_document([unit.text.as_str()]);
     }
     let weights = builder.finish();
 
-    let mut matches: Vec<ContentMatch> = searchable
+    let mut matches: Vec<(usize, u64, ContentMatch)> = searchable
         .into_iter()
-        .filter_map(|unit| {
+        .filter_map(|(source_index, snapshot, unit)| {
             let score = weights.score(&unit.text);
             if score <= 0.0 {
                 return None;
             }
             let evidence = snapshot.evidence_for_unit(&unit.unit_id).ok()?;
-            Some(ContentMatch {
-                score,
-                evidence,
-                title: snapshot.asset.title.clone(),
-                source_adapter: snapshot.asset.source.adapter.clone(),
-                kind: unit.kind,
-                text: unit.text.clone(),
-            })
+            Some((
+                source_index,
+                unit.ordinal,
+                ContentMatch {
+                    score,
+                    evidence,
+                    title: snapshot.asset.title.clone(),
+                    source_adapter: snapshot.asset.source.adapter.clone(),
+                    kind: unit.kind,
+                    text: unit.text.clone(),
+                },
+            ))
         })
         .collect();
 
     matches.sort_by(|left, right| {
         right
+            .2
             .score
-            .total_cmp(&left.score)
-            .then_with(|| {
-                let left_unit = snapshot.units.iter().find(|u| u.unit_id == left.evidence.unit_id);
-                let right_unit = snapshot.units.iter().find(|u| u.unit_id == right.evidence.unit_id);
-                left_unit
-                    .map(|unit| unit.ordinal)
-                    .cmp(&right_unit.map(|unit| unit.ordinal))
-            })
-            .then_with(|| left.evidence.unit_id.cmp(&right.evidence.unit_id))
+            .total_cmp(&left.2.score)
+            .then_with(|| left.0.cmp(&right.0))
+            .then_with(|| left.1.cmp(&right.1))
+            .then_with(|| left.2.evidence.unit_id.cmp(&right.2.evidence.unit_id))
     });
     matches.truncate(limit);
-    Ok(matches)
+    Ok(matches.into_iter().map(|(_, _, hit)| hit).collect())
+}
+
+/// Convenience wrapper for a single source. Course-level callers should prefer
+/// search_snapshots so IDF reflects the complete set of materials.
+pub fn search_snapshot(
+    snapshot: &ContentSnapshot,
+    query: &str,
+    limit: usize,
+) -> Result<Vec<ContentMatch>, String> {
+    search_snapshots(std::slice::from_ref(snapshot), query, limit)
 }
 
 #[cfg(test)]
