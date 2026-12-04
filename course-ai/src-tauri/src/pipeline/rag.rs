@@ -3718,5 +3718,94 @@ mod tests {
 }
 
 #[cfg(test)]
+mod normalized_content_source_tests {
+    use super::*;
+    use crate::pipeline::content_model::{
+        ContentAsset, ContentLocation, ContentModality, ContentSnapshot, ContentUnit,
+        ContentUnitKind, SourceDescriptor, TimeRange, CONTENT_CONTRACT_VERSION,
+    };
+
+    fn snapshot() -> ContentSnapshot {
+        ContentSnapshot {
+            asset: ContentAsset {
+                schema_version: CONTENT_CONTRACT_VERSION,
+                asset_id: "video-1".into(),
+                course_id: "course-1".into(),
+                title: "Calculus".into(),
+                modality: ContentModality::Video,
+                source: SourceDescriptor {
+                    adapter: "local_file".into(),
+                    external_id: None,
+                    canonical_uri: None,
+                },
+                content_hash: None,
+            },
+            units: vec![
+                ContentUnit {
+                    unit_id: "transcript:video-1:7".into(),
+                    asset_id: "video-1".into(),
+                    ordinal: 3,
+                    kind: ContentUnitKind::Transcript,
+                    text: "极限的定义".into(),
+                    language: Some("zh".into()),
+                    location: ContentLocation {
+                        time: Some(TimeRange { start_ms: 1_000, end_ms: 2_000 }),
+                        page_number: None,
+                        section_path: Vec::new(),
+                    },
+                },
+                ContentUnit {
+                    unit_id: "slide:video-1:9".into(),
+                    asset_id: "video-1".into(),
+                    ordinal: 0,
+                    kind: ContentUnitKind::SlideText,
+                    text: "ε-δ 定义".into(),
+                    language: None,
+                    location: ContentLocation {
+                        time: Some(TimeRange { start_ms: 2_500, end_ms: 3_000 }),
+                        page_number: Some(2),
+                        section_path: Vec::new(),
+                    },
+                },
+            ],
+        }
+    }
+
+    #[test]
+    fn normalized_snapshot_projects_to_existing_rag_sources_with_provenance() {
+        let rows = vec![crate::commands::slides::SlideRow {
+            id: 9,
+            video_id: "video-1".into(),
+            image_path: "/slides/2.png".into(),
+            composed_path: None,
+            start_ms: 2_500,
+            end_ms: Some(3_000),
+            page_no: 1,
+            ocr_text: Some("ε-δ 定义".into()),
+        }];
+
+        let (segments, pages) = project_snapshot_to_rag_sources(snapshot(), &rows).unwrap();
+        assert_eq!(segments.len(), 1);
+        assert_eq!(segments[0].id, 7);
+        assert_eq!(segments[0].segment_idx, 3);
+        assert_eq!(segments[0].start_ms, 1_000);
+        assert_eq!(segments[0].text, "极限的定义");
+
+        assert_eq!(pages.len(), 1);
+        assert_eq!(pages[0].page_no, 1);
+        assert_eq!(pages[0].start_ms, 2_500);
+        assert_eq!(pages[0].end_ms, Some(3_000));
+        assert_eq!(pages[0].image_path, "/slides/2.png");
+        assert_eq!(pages[0].ocr_text, "ε-δ 定义");
+    }
+
+    #[test]
+    fn normalized_snapshot_rejects_missing_slide_metadata() {
+        let error = project_snapshot_to_rag_sources(snapshot(), &[]).unwrap_err();
+        assert!(error.to_string().contains("slide image metadata missing"));
+    }
+}
+
+#[cfg(test)]
 #[path = "retrieval_eval.rs"]
 mod retrieval_eval;
