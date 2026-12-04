@@ -6,6 +6,7 @@
 //! boundary that later document/audio adapters can share.
 
 use crate::commands::transcripts::TranscriptSegment;
+use crate::commands::slides::SlideRow;
 use crate::commands::videos::Video;
 
 use super::content_model::{
@@ -66,6 +67,53 @@ pub fn transcript_segments_to_content_units(
                         end_ms: segment.end_ms,
                     }),
                     page_number: None,
+                    section_path: Vec::new(),
+                },
+            };
+            unit.validate().map_err(str::to_owned)?;
+            Ok(unit)
+        })
+        .collect()
+}
+
+/// Convert OCR-bearing slide rows into text units while preserving the original page and
+/// video timestamp. The legacy slides table uses zero-based page_no, so the normalized
+/// contract stores page_no + 1. Pages without OCR text are intentionally omitted.
+pub fn slide_rows_to_content_units(
+    video: &Video,
+    slides: &[SlideRow],
+) -> Result<Vec<ContentUnit>, String> {
+    let mut ordered = slides.iter().collect::<Vec<_>>();
+    ordered.sort_by_key(|slide| (slide.page_no, slide.id));
+
+    ordered
+        .into_iter()
+        .filter_map(|slide| {
+            let text = slide.ocr_text.as_deref()?.trim();
+            if text.is_empty() {
+                return None;
+            }
+            Some((slide, text))
+        })
+        .map(|(slide, text)| {
+            if slide.video_id != video.id {
+                return Err("slide row belongs to a different video".to_owned());
+            }
+            let page_number = u32::try_from(slide.page_no + 1)
+                .map_err(|_| "slide page number must be non-negative".to_owned())?;
+            let unit = ContentUnit {
+                unit_id: format!("slide:{}:{}", video.id, slide.id),
+                asset_id: video.id.clone(),
+                ordinal: u64::from(page_number - 1),
+                kind: ContentUnitKind::SlideText,
+                text: text.to_owned(),
+                language: None,
+                location: ContentLocation {
+                    time: Some(TimeRange {
+                        start_ms: slide.start_ms,
+                        end_ms: slide.end_ms.unwrap_or(slide.start_ms),
+                    }),
+                    page_number: Some(page_number),
                     section_path: Vec::new(),
                 },
             };
@@ -252,6 +300,74 @@ mod tests {
             &[segment(4, 0, 0, 1_000, "   ")]
         )
         .is_err());
+    }
+
+    #[test]
+    fn slide_ocr_units_convert_zero_based_pages_and_keep_video_time() {
+        let video = video("local", None);
+        let slides = vec![
+            SlideRow {
+                id: 12,
+                video_id: "video-1".into(),
+                image_path: "slide-2.jpg".into(),
+                composed_path: None,
+                start_ms: 5_000,
+                end_ms: Some(9_000),
+                page_no: 1,
+                ocr_text: Some("第二页内容".into()),
+            },
+            SlideRow {
+                id: 11,
+                video_id: "video-1".into(),
+                image_path: "slide-1.jpg".into(),
+                composed_path: None,
+                start_ms: 0,
+                end_ms: Some(5_000),
+                page_no: 0,
+                ocr_text: Some("第一页内容".into()),
+            },
+            SlideRow {
+                id: 13,
+                video_id: "video-1".into(),
+                image_path: "slide-3.jpg".into(),
+                composed_path: None,
+                start_ms: 9_000,
+                end_ms: None,
+                page_no: 2,
+                ocr_text: None,
+            },
+        ];
+
+        let units = slide_rows_to_content_units(&video, &slides).unwrap();
+        assert_eq!(units.len(), 2);
+        assert_eq!(units[0].unit_id, "slide:video-1:11");
+        assert_eq!(units[0].location.page_number, Some(1));
+        assert_eq!(units[0].location.time.unwrap().start_ms, 0);
+        assert_eq!(units[1].location.page_number, Some(2));
+        assert_eq!(units[1].location.time.unwrap().end_ms, 9_000);
+    }
+
+    #[test]
+    fn slide_ocr_adapter_rejects_foreign_rows_and_invalid_page_times() {
+        let video = video("local", None);
+        let mut foreign = SlideRow {
+            id: 1,
+            video_id: "other-video".into(),
+            image_path: "slide.jpg".into(),
+            composed_path: None,
+            start_ms: 0,
+            end_ms: Some(1_000),
+            page_no: 0,
+            ocr_text: Some("text".into()),
+        };
+        assert!(slide_rows_to_content_units(&video, &[foreign.clone()]).is_err());
+        foreign.video_id = "video-1".into();
+        foreign.page_no = -1;
+        assert!(slide_rows_to_content_units(&video, &[foreign.clone()]).is_err());
+        foreign.page_no = 0;
+        foreign.start_ms = 2_000;
+        foreign.end_ms = Some(1_000);
+        assert!(slide_rows_to_content_units(&video, &[foreign]).is_err());
     }
 
     #[test]
