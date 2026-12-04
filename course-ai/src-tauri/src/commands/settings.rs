@@ -13,7 +13,15 @@ const LEGACY_SECRET_KEYS: &[&str] = &[
     "dashscope_api_key",
     "volcengine_asr_access_token",
     "aliyun_ocr_access_key_secret",
+    // 局域网共享旧版本直接把私钥与访问口令写在同名设置项中。
+    "lan_share_key",
+    "lan_share_token",
 ];
+
+/// 局域网共享私钥与口令必须走 fail-closed 的系统钥匙串接口，不能使用带 SQLite 回退的通用密钥接口。
+fn requires_keyring_only(name: &str) -> bool {
+    matches!(name, "lan_share_key" | "lan_share_token")
+}
 
 /// 这个键是否装着凭证。
 ///
@@ -99,7 +107,11 @@ pub async fn cmd_set_secret(
     name: String,
     value: String,
 ) -> AppResult<()> {
-    crate::llm::keychain::set_secret(&state.db, &name, &value).await
+    if requires_keyring_only(&name) {
+        crate::llm::keychain::set_secret_required(&state.db, &name, &value).await
+    } else {
+        crate::llm::keychain::set_secret(&state.db, &name, &value).await
+    }
 }
 
 /// 是否已配置某项敏感凭证：只回布尔、不回读明文，供设置页显示「已配置」。
@@ -126,6 +138,14 @@ mod tests {
     }
 
     #[test]
+    fn lan_share_credentials_require_fail_closed_storage_through_secret_ipc() {
+        assert!(requires_keyring_only("lan_share_key"));
+        assert!(requires_keyring_only("lan_share_token"));
+        assert!(!requires_keyring_only("aliyun_ocr_access_key_secret"));
+        assert!(!requires_keyring_only("volcengine_asr_access_token"));
+    }
+
+    #[test]
     fn credential_keys_are_off_limits_to_the_generic_setting_api() {
         // 大模型 Key 与 ASR/OCR 凭证在同一张设置表里，键前缀是它们唯一的标记。
         assert!(is_secret_key("llm_key_p1"));
@@ -134,6 +154,9 @@ mod tests {
         assert!(is_secret_key("dashscope_api_key"));
         assert!(is_secret_key("volcengine_asr_access_token"));
         assert!(is_secret_key("aliyun_ocr_access_key_secret"));
+        assert!(is_secret_key("lan_share_key"));
+        assert!(is_secret_key("lan_share_token"));
+        assert!(!is_secret_key("lan_share_cert"));
 
         // 设置页真正要读写的那些不能被误伤：AccessKey ID、AppID 是标识不是密钥，
         // 少了它们「已配置」的判断和 ASR 请求都会散架。

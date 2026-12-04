@@ -2,6 +2,15 @@ use crate::error::{AppError, AppResult};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
+/// Fork 的签名更新链路尚未完成密钥配对；默认关闭，只有显式构建变量为 1 才启用。
+fn updater_enabled_from(value: Option<&str>) -> bool {
+    value == Some("1")
+}
+
+pub(crate) fn updater_enabled() -> bool {
+    updater_enabled_from(option_env!("COURSEPILOT_UPDATER_ENABLED"))
+}
+
 #[tauri::command]
 pub fn cmd_exit_app(app: tauri::AppHandle) {
     app.exit(0);
@@ -27,6 +36,9 @@ struct UpdateProgress {
 pub async fn cmd_updater_check(app: tauri::AppHandle) -> AppResult<Option<AppUpdate>> {
     #[cfg(desktop)]
     {
+        if !updater_enabled() {
+            return Ok(None);
+        }
         use tauri_plugin_updater::UpdaterExt;
         let failed =
             |error: tauri_plugin_updater::Error| AppError::Other(format!("检查更新失败：{error}"));
@@ -54,6 +66,11 @@ pub async fn cmd_updater_check(app: tauri::AppHandle) -> AppResult<Option<AppUpd
 pub async fn cmd_updater_install(app: tauri::AppHandle) -> AppResult<()> {
     #[cfg(desktop)]
     {
+        if !updater_enabled() {
+            return Err(AppError::Other(
+                "当前构建尚未配置 CoursePilot 自有更新签名密钥，暂不启用应用内自动更新。请通过本仓库 Release 页面手动更新。".into(),
+            ));
+        }
         use tauri::Emitter;
         use tauri_plugin_updater::UpdaterExt;
         let failed =
@@ -87,7 +104,8 @@ pub async fn cmd_updater_install(app: tauri::AppHandle) -> AppResult<()> {
 
 /// GitHub 上最新的正式版：`/releases/latest` 不含草稿和预发布版。
 const LATEST_RELEASE_API: &str =
-    "https://api.github.com/repos/wansui976/CoursePilot/releases/latest";
+    "https://api.github.com/repos/07xh/CoursePilot/releases/latest";
+const RELEASES_PAGE: &str = "https://github.com/07xh/CoursePilot/releases";
 
 /// 一次版本检查的结果。
 #[derive(Debug, Serialize, PartialEq)]
@@ -118,18 +136,31 @@ pub async fn cmd_check_update(app: tauri::AppHandle) -> AppResult<UpdateCheck> {
         .user_agent(format!("CoursePilot/{current}"))
         .build()
         .map_err(failed)?;
-    let release: Release = client
+    let response = client
         .get(LATEST_RELEASE_API)
         .header("Accept", "application/vnd.github+json")
         .send()
         .await
-        .map_err(failed)?
+        .map_err(failed)?;
+    if response.status() == reqwest::StatusCode::NOT_FOUND {
+        return Ok(no_release_update_check(&current));
+    }
+    let release: Release = response
         .error_for_status()
         .map_err(failed)?
         .json()
         .await
         .map_err(failed)?;
     Ok(update_check(&current, release))
+}
+
+fn no_release_update_check(current: &str) -> UpdateCheck {
+    UpdateCheck {
+        current: current.to_string(),
+        latest: current.to_string(),
+        newer: false,
+        url: RELEASES_PAGE.to_string(),
+    }
 }
 
 fn update_check(current: &str, release: Release) -> UpdateCheck {
@@ -171,6 +202,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn auto_updater_requires_explicit_build_time_opt_in() {
+        assert!(!updater_enabled_from(None));
+        assert!(!updater_enabled_from(Some("0")));
+        assert!(!updater_enabled_from(Some("true")));
+        assert!(updater_enabled_from(Some("1")));
+    }
+
+    #[test]
+    fn missing_fork_release_is_not_reported_as_a_check_failure() {
+        assert_eq!(
+            no_release_update_check("0.4.3"),
+            UpdateCheck {
+                current: "0.4.3".into(),
+                latest: "0.4.3".into(),
+                newer: false,
+                url: "https://github.com/07xh/CoursePilot/releases".into(),
+            }
+        );
+    }
+
+    #[test]
     fn compares_versions_number_by_number() {
         assert!(is_newer("0.3.5", "0.3.4"));
         assert!(is_newer("0.3.10", "0.3.9"));
@@ -193,7 +245,7 @@ mod tests {
     fn reads_the_version_and_page_from_the_release() {
         let release = Release {
             tag_name: "v0.3.5".into(),
-            html_url: "https://github.com/wansui976/CoursePilot/releases/tag/v0.3.5".into(),
+            html_url: "https://github.com/07xh/CoursePilot/releases/tag/v0.3.5".into(),
         };
         assert_eq!(
             update_check("0.3.4", release),
@@ -201,7 +253,7 @@ mod tests {
                 current: "0.3.4".into(),
                 latest: "0.3.5".into(),
                 newer: true,
-                url: "https://github.com/wansui976/CoursePilot/releases/tag/v0.3.5".into(),
+                url: "https://github.com/07xh/CoursePilot/releases/tag/v0.3.5".into(),
             }
         );
     }

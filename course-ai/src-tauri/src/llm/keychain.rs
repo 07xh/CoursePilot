@@ -19,7 +19,7 @@
 
 use crate::commands::settings::{get_setting, set_setting};
 use crate::db::Db;
-use crate::error::AppResult;
+use crate::error::{AppError, AppResult};
 
 const KEYRING_SERVICE: &str = "dev.courseai.app";
 
@@ -305,6 +305,64 @@ fn secret_setting(name: &str) -> String {
     format!("secret_{name}")
 }
 
+/// 局域网共享私钥等高敏感凭证：只允许写入系统钥匙串，不允许退回 SQLite 明文。
+fn required_keyring_error(name: &str) -> AppError {
+    AppError::Other(format!(
+        "无法访问系统凭证管理器，拒绝通过数据库明文回退处理敏感设置项 {name}"
+    ))
+}
+
+async fn write_required_secret(
+    keyring: &impl Keyring,
+    db: &Db,
+    name: &str,
+    value: &str,
+) -> AppResult<()> {
+    let account = secret_setting(name);
+    let value = value.trim();
+    if !keyring.write(&account, value).await {
+        return Err(required_keyring_error(name));
+    }
+    // 写入钥匙串成功后，清理新旧两种 SQLite 回退键。
+    set_setting(db, &account, "").await?;
+    set_setting(db, name, "").await?;
+    Ok(())
+}
+
+async fn read_required_secret(
+    keyring: &impl Keyring,
+    db: &Db,
+    name: &str,
+) -> AppResult<Option<String>> {
+    let account = secret_setting(name);
+    let keyring_value = keyring
+        .read(&account)
+        .await
+        .ok_or_else(|| required_keyring_error(name))?;
+
+    // 与普通密钥存储保持一致：SQLite 回退值可能比钥匙串里的条目更新，优先迁移新值。
+    let fallback = get_setting(db, &account)
+        .await?
+        .filter(|value| !value.trim().is_empty());
+    let fallback = match fallback {
+        Some(value) => Some(value),
+        None => get_setting(db, name)
+            .await?
+            .filter(|value| !value.trim().is_empty()),
+    };
+    if let Some(value) = fallback.map(|value| value.trim().to_string()) {
+        write_required_secret(keyring, db, name, &value).await?;
+        return Ok(Some(value));
+    }
+
+    if let Some(value) = keyring_value {
+        set_setting(db, &account, "").await?;
+        set_setting(db, name, "").await?;
+        return Ok(Some(value.trim().to_string()).filter(|value| !value.is_empty()));
+    }
+    Ok(None)
+}
+
 pub async fn set_secret(db: &Db, name: &str, value: &str) -> AppResult<()> {
     write_secret(&SystemKeyring, db, &secret_setting(name), value).await?;
     // 历史明文的清理是尽力而为，失败不影响主流程。
@@ -314,6 +372,16 @@ pub async fn set_secret(db: &Db, name: &str, value: &str) -> AppResult<()> {
 
 pub async fn get_secret(db: &Db, name: &str) -> AppResult<Option<String>> {
     read_secret(&SystemKeyring, db, &secret_setting(name)).await
+}
+
+/// 必须使用系统钥匙串的凭证存储；钥匙串不可用时显式失败，不落 SQLite 明文。
+pub async fn set_secret_required(db: &Db, name: &str, value: &str) -> AppResult<()> {
+    write_required_secret(&SystemKeyring, db, name, value).await
+}
+
+/// 只从系统钥匙串读取；旧版 SQLite 明文仅在钥匙串可用时迁移，不作为运行时回退。
+pub async fn get_secret_required(db: &Db, name: &str) -> AppResult<Option<String>> {
+    read_required_secret(&SystemKeyring, db, name).await
 }
 
 /// 删掉一个通用密钥（比如删了一个网盘来源，它的密码也不该留着）。
@@ -425,6 +493,14 @@ mod tests {
         }
     }
 
+    struct UnavailableKeyring;
+
+    impl Keyring for UnavailableKeyring {
+        async fn read(&self, _account: &str) -> Option<Option<String>> { None }
+        async fn write(&self, _account: &str, _value: &str) -> bool { false }
+        async fn delete(&self, _account: &str) -> bool { false }
+    }
+
     async fn test_db() -> (TempDir, Db) {
         let dir = tempdir().unwrap();
         let db = Db::connect_and_migrate(&dir.path().join("t.db"))
@@ -524,6 +600,69 @@ mod tests {
             read_secret(&keyring, &db, "secret_ocr").await.unwrap(),
             Some("sk-ocr".into())
         );
+    }
+
+    #[tokio::test]
+    async fn required_secret_write_never_falls_back_to_database() {
+        let (_dir, db) = test_db().await;
+        let keyring = MemoryKeyring::default();
+        keyring.set_read_only(true);
+
+        assert!(write_required_secret(&keyring, &db, "lan_share_token", "token-1")
+            .await
+            .is_err());
+        assert_eq!(stored(&db, "secret_lan_share_token").await, None);
+        assert_eq!(get_setting(&db, "lan_share_token").await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn required_secret_migrates_legacy_plaintext_only_into_keyring() {
+        let (_dir, db) = test_db().await;
+        let keyring = MemoryKeyring::default();
+        set_setting(&db, "lan_share_key", "c2VjcmV0").await.unwrap();
+
+        assert_eq!(
+            read_required_secret(&keyring, &db, "lan_share_key")
+                .await
+                .unwrap(),
+            Some("c2VjcmV0".into())
+        );
+        assert_eq!(keyring.entry("secret_lan_share_key"), Some("c2VjcmV0".into()));
+        assert_eq!(get_setting(&db, "lan_share_key").await.unwrap(), Some(String::new()));
+        assert_eq!(stored(&db, "secret_lan_share_key").await, None);
+    }
+
+    #[tokio::test]
+    async fn newer_database_fallback_wins_over_stale_keyring_value() {
+        let (_dir, db) = test_db().await;
+        let keyring = MemoryKeyring::default();
+        keyring.insert("secret_lan_share_token", "old-token");
+        set_setting(&db, "secret_lan_share_token", "new-token")
+            .await
+            .unwrap();
+
+        assert_eq!(
+            read_required_secret(&keyring, &db, "lan_share_token")
+                .await
+                .unwrap(),
+            Some("new-token".into())
+        );
+        assert_eq!(
+            keyring.entry("secret_lan_share_token"),
+            Some("new-token".into())
+        );
+        assert_eq!(stored(&db, "secret_lan_share_token").await, None);
+    }
+
+    #[tokio::test]
+    async fn required_secret_read_fails_closed_when_keyring_is_unavailable() {
+        let (_dir, db) = test_db().await;
+        set_setting(&db, "lan_share_token", "legacy-token").await.unwrap();
+
+        assert!(read_required_secret(&UnavailableKeyring, &db, "lan_share_token")
+            .await
+            .is_err());
+        assert_eq!(get_setting(&db, "lan_share_token").await.unwrap(), Some("legacy-token".into()));
     }
 
     #[tokio::test]

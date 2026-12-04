@@ -3,7 +3,7 @@ import Foundation
 /// 只读 GitHub 公开接口，两次请求即可拿到 star 数和全部 release 的下载量。
 struct GitHubClient {
     static let shared = GitHubClient()
-    static let repo = "wansui976/CoursePilot"
+    static let repo = "07xh/CoursePilot"
 
     private let session: URLSession = {
         let config = URLSessionConfiguration.ephemeral
