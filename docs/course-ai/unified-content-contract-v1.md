@@ -61,5 +61,8 @@ The first adapter now maps the current `Video` and `TranscriptSegment` Rust mode
 - Transcript rows become timestamped `ContentUnit` values. Their unit IDs include the existing transcript row ID; segment order, subtitle language, and time range are retained.
 - Foreign-video rows, negative segment indices, invalid time ranges, and blank transcript text are rejected.
 - The adapter is read-only. It does not write a second copy of the content, migrate tables, or claim that downstream RAG / notes / quizzes have already been rewired.
+- Existing slide OCR rows also normalize to `slide_text` units. The adapter converts the legacy zero-based `page_no` to the contract's one-based `page_number`, preserves the slide's video time range, and omits pages with no recognized text instead of inventing content.
+- Slide rows are sorted deterministically and checked for video ownership, page-number range, and valid timestamps.
+
 
 The adapter is covered by deterministic unit tests for source normalization, stable IDs, ordering, timestamp provenance, and invalid-input rejection. The next adapter can target slide OCR or PDF text using the same asset/unit/evidence contract.
