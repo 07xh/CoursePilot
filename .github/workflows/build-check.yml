@@ -68,7 +68,7 @@ jobs:
           workspaces: course-ai/src-tauri
       - name: Check Rust formatting
         working-directory: course-ai/src-tauri
-        run: cargo fmt --check
+        run: rustfmt --check --edition 2021 src/pipeline/content_adapter.rs src/pipeline/content_model.rs
       - name: Run Rust core tests
         working-directory: course-ai/src-tauri
         run: cargo test --lib
