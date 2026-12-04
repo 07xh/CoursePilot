@@ -22,6 +22,17 @@ The application already has several useful pieces. The scheduler work must conso
 
 This P0 is a graph/catalogue foundation, not yet a replacement runtime scheduler.
 
+## P3 runtime integration now implemented in the stacked branch
+
+- Video processing now registers under the stable `workflow:video:<video_id>` key in the shared `AppState` task registry.
+- The registry token is reused by the slides child branch; an `Arc<TaskRegistration>` keeps the task visible until both the main workflow and slides branch release it.
+- Queue visibility and `is_processing` now read active video IDs from the shared registry. `ProcessingTasks` remains only the owner of task/abort handles needed for bounded cancellation.
+- `jobs::start` now checks the canonical dependency graph against persisted sibling-stage statuses before allowing a stage to run.
+- Slide extraction, slide OCR, crop, and AI follow-up callers handle dependency rejection rather than proceeding with work whose prerequisites are not settled.
+- Tests cover dependency enforcement, stable video task identity, active-video enumeration, and registration lifetime across parallel branches.
+
+This is runtime dependency enforcement, not yet a fully dynamic worker-pool scheduler. The existing FIFO `ProcessingGate` remains the resource admission mechanism for whole-video processing, and the current orchestration still explicitly starts the two media branches and then the AI follow-up sequence.
+
 ## Remaining scheduler gaps
 
 1. Active-task metadata is not represented by one shared contract. Video processing owns task handles in `ProcessingTasks`; the other long-running commands use the shared cancellation registry.
