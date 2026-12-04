@@ -19,6 +19,7 @@ import { ErrorNote } from "@/ui/ErrorNote";
 import { ProgressRing } from "@/ui/ProgressRing";
 import { Skeleton } from "@/ui/skeleton";
 import { ViewHeader } from "@/ui/view-header";
+import { ScrollRuler } from "@/ui/ScrollRuler";
 import { Button } from "@/ui/button";
 import { renderWeeklyCard } from "@/lib/shareCard/render";
 import { buildWeeklyReport } from "@/lib/shareCard/weekly";
@@ -240,6 +241,7 @@ export function Dashboard({
   const [reviewingMistakes, setReviewingMistakes] = useState(false);
   const [activeHeatDay, setActiveHeatDay] = useState(today);
   const heatmapRef = useRef<HTMLDivElement>(null);
+  const dashScrollRef = useRef<HTMLDivElement>(null);
   // 按薄弱概念复习的目标（打开概念作用域的 ReviewSession）。
   const [weakReview, setWeakReview] = useState<{
     courseId: string;
@@ -507,7 +509,8 @@ export function Dashboard({
         />
       )}
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-7 py-6">
+      <div ref={dashScrollRef} className="min-h-0 flex-1 overflow-y-auto px-7 py-6">
+      <ScrollRuler scrollRef={dashScrollRef} />
         <div className="mx-auto max-w-3xl space-y-9">
           {continueQuery.isError ? (
             <section aria-labelledby="dashboard-continue-title">
@@ -818,7 +821,7 @@ export function Dashboard({
                 <span>{t("dashboard.more")}</span>
               </div>
             </div>
-            <div ref={setHeatmapBox} className="overflow-x-auto pb-1">
+            <div ref={setHeatmapBox} className="ca-fp-surface overflow-x-auto pb-1">
               <div className="grid min-w-max grid-cols-[auto] grid-rows-[1rem_auto] gap-y-1">
                 <div aria-hidden="true" className="flex h-4 gap-1">
                   {heatMonths.map((segment, index) => (

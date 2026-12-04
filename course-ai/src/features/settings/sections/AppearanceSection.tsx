@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { changeLanguage } from "@/i18n";
 import { ACCENTS, useTheme, type ThemePref } from "@/stores/theme";
@@ -21,6 +21,19 @@ import { useFeedbackPrefs, type SoundLevel } from "@/lib/feedback";
 import { Switch } from "@/ui/switch";
 import { Select, Group, Row, StackRow } from "@/features/settings/primitives";
 import { isIOS } from "@/lib/platform";
+import {
+  applyAmbientBg,
+  applyBgOpacity,
+  applyGlassMode,
+  readAmbientBg,
+  readBgOpacity,
+  readGlassMode,
+  readUserReducedMotion,
+  setUserReducedMotion,
+  type AmbientBgMode,
+  type GlassMode,
+} from "@/lib/marginMotion";
+import { useBilibiliMarginPrefs } from "@/lib/bilibiliMarginPrefs";
 
 /** 桌面版 macOS（iPadOS 桌面模式会伪装成 Mac，由 isIOS 排除）。 */
 function isMacDesktop() {
@@ -132,6 +145,11 @@ export function AppearanceSection() {
   const setSound = useFeedbackPrefs((s) => s.setSound);
   const haptics = useFeedbackPrefs((s) => s.haptics);
   const setHaptics = useFeedbackPrefs((s) => s.setHaptics);
+  const [glassMode, setGlassModeState] = useState<GlassMode>(() => readGlassMode());
+  const [ambientBg, setAmbientBgState] = useState<AmbientBgMode>(() => readAmbientBg());
+  const [bgOpacity, setBgOpacityState] = useState<number>(() => readBgOpacity());
+  const [reduceMotion, setReduceMotionState] = useState<boolean>(() => readUserReducedMotion());
+  const [biliPrefs, updateBiliPrefs] = useBilibiliMarginPrefs();
   // 量一次即可：本机字体在应用运行期间不会变。
   const [fontAvailable] = useState(() =>
     Object.fromEntries(READING_FONTS.map((option) => [option.key, isReadingFontAvailable(option.key)])),
@@ -427,6 +445,105 @@ export function AppearanceSection() {
             <option value="zh-CN">{t("settings.appearance.languageZh")}</option>
             <option value="en">{t("settings.appearance.languageEn")}</option>
           </Select>
+        </Row>
+      </Group>
+
+      <Group
+        header="MARGIN 材质与动态背景"
+        hint="液态玻璃会在支持 SVG 位移折射的桌面内核下启用边缘光学折射，其余环境自动平滑降级为磨砂玻璃。"
+      >
+        <Row label="玻璃材质档位" hint="控制顶栏、命令面板与悬浮菜单的表面质感" layout="inline">
+          <Segmented
+            label="玻璃材质档位"
+            options={[
+              { key: "liquid" as GlassMode, label: "液态玻璃" },
+              { key: "frosted" as GlassMode, label: "磨砂" },
+              { key: "flat" as GlassMode, label: "极简平面" },
+            ]}
+            value={glassMode}
+            onChange={(mode) => {
+              applyGlassMode(mode);
+              setGlassModeState(mode);
+            }}
+          />
+        </Row>
+        <Row label="动态背景画布" hint="页面隐藏或开启精简动效时自动暂停，零后台耗电" layout="inline">
+          <Segmented
+            label="动态背景画布"
+            options={[
+              { key: "off" as AmbientBgMode, label: "关闭" },
+              { key: "silk" as AmbientBgMode, label: "丝缎" },
+              { key: "mist" as AmbientBgMode, label: "烟霞" },
+              { key: "gateway" as AmbientBgMode, label: "汇流" },
+            ]}
+            value={ambientBg}
+            onChange={(mode) => {
+              applyAmbientBg(mode);
+              setAmbientBgState(mode);
+            }}
+          />
+        </Row>
+        {ambientBg !== "off" && (
+          <Row label={`背景可见强度（${Math.round(bgOpacity * 100)}%）`} layout="inline">
+            <input
+              type="range"
+              min={15}
+              max={100}
+              value={Math.round(bgOpacity * 100)}
+              onChange={(e) => {
+                const next = Number(e.target.value) / 100;
+                applyBgOpacity(next);
+                setBgOpacityState(next);
+              }}
+              style={{ "--slider-fill": `${Math.round(((bgOpacity - 0.15) / 0.85) * 100)}%` } as CSSProperties}
+              className="ca-slider w-36"
+              aria-label="动态背景强度"
+            />
+          </Row>
+        )}
+        <Row label="精简界面动效" hint="关闭弹簧位移、错峰入场与动态背景动画" layout="inline">
+          <Switch
+            checked={reduceMotion}
+            onCheckedChange={(on) => {
+              setUserReducedMotion(on);
+              setReduceMotionState(on);
+            }}
+            aria-label="精简界面动效"
+          />
+        </Row>
+      </Group>
+
+      <Group
+        header="B 站课程与学习增强"
+        hint="复刻映间 MARGIN 的 B 站学习交互，全部偏好保存在本地。"
+      >
+        <Row label="弹幕空降时间戳识别" hint="自动识别「03:20」「空降 2:15」等时间点并支持点击跳转与撤销" layout="inline">
+          <Switch
+            checked={biliPrefs.danmakuJump}
+            onCheckedChange={(checked) => updateBiliPrefs({ danmakuJump: checked })}
+            aria-label="弹幕空降时间戳识别"
+          />
+        </Row>
+        <Row label="B 站原生 CC 字幕优先" hint="导入 B 站视频有可用 CC / AI 字幕时优先复用，跳过本地转写" layout="inline">
+          <Switch
+            checked={biliPrefs.preferBilibiliCc}
+            onCheckedChange={(checked) => updateBiliPrefs({ preferBilibiliCc: checked })}
+            aria-label="B 站原生 CC 字幕优先"
+          />
+        </Row>
+        <Row label="多 P 课程编号目录视图" hint="合集/分 P 课程以编号网格卡片展示，快速定位当前讲次" layout="inline">
+          <Switch
+            checked={biliPrefs.numberedEpisodeGrid}
+            onCheckedChange={(checked) => updateBiliPrefs({ numberedEpisodeGrid: checked })}
+            aria-label="多 P 课程编号目录视图"
+          />
+        </Row>
+        <Row label="悬停封面预览缩放" hint="鼠标悬停视频与课程封面时平滑微放大并显示进度条" layout="inline">
+          <Switch
+            checked={biliPrefs.hoverCoverPreview}
+            onCheckedChange={(checked) => updateBiliPrefs({ hoverCoverPreview: checked })}
+            aria-label="悬停封面预览缩放"
+          />
         </Row>
       </Group>
     </>

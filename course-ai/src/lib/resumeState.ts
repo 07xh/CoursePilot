@@ -1,6 +1,6 @@
 const RESUME_PREFIX = "course-ai-resume:";
 
-export type StudyTab = "overview" | "transcript" | "notes" | "quiz" | "more";
+export type StudyTab = "overview" | "transcript" | "notes" | "slides" | "quiz" | "more";
 
 export interface VideoResumeState {
   activeTab: StudyTab | null;
@@ -50,6 +50,7 @@ function isStudyTab(value: unknown): value is StudyTab {
     value === "overview" ||
     value === "transcript" ||
     value === "notes" ||
+    value === "slides" ||
     value === "quiz" ||
     value === "more"
   );
@@ -63,7 +64,7 @@ const LEGACY_TAB_MAP: Record<string, StudyTab> = {
   "学习": "notes",
   "练习": "quiz",
   "更多": "more",
-  "课件": "more",
+  "课件": "slides",
   "片段": "more",
 };
 

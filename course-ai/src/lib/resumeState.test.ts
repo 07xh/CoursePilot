@@ -60,7 +60,7 @@ describe("resumeState", () => {
   it.each([
     ["AI 概览", "overview"],
     ["学习", "notes"],
-    ["课件", "more"],
+    ["课件", "slides"],
     ["片段", "more"],
   ])("migrates the legacy '%s' active tab to '%s'", (legacy, expected) => {
     localStorage.setItem(

@@ -19,7 +19,9 @@
   z-index: var(--z-bottom-tab);
   display: flex;
   align-items: stretch;
-  background: var(--bg-panel);
+  background: color-mix(in srgb, var(--bg-panel) 84%, transparent);
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
   border-top: 1px solid var(--line);
   /* 横屏时刘海、灵动岛和挖孔在左右两侧：底栏铺满整宽，首尾两个 Tab 不能伸到它们底下。 */
   padding-right: var(--safe-right);

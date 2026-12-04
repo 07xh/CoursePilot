@@ -1,4 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ScrollRuler } from "@/ui/ScrollRuler";
 import { queries } from "@/lib/queries";
 import { qk } from "@/lib/queryKeys";
 import { useTranslation } from "react-i18next";
@@ -174,6 +175,7 @@ export function CourseLibraryView({
   onResume: (courseId: string, videoId: string, positionSec: number) => void;
   onTransientCloseChange?: (close: (() => HTMLElement | null) | null) => void;
 }) {
+  const libraryScrollRef = useRef<HTMLDivElement>(null);
   // 进度从库里回填（换设备、同步下来）后重新渲染：进度是渲染期直接读本地缓存的。
   usePlaybackRevision((state) => state.revision);
   const { t } = useTranslation();
@@ -1623,7 +1625,8 @@ export function CourseLibraryView({
             </div>
           )}
         </header>
-        <div className="ca-scroll">
+        <div ref={libraryScrollRef} className="ca-scroll">
+          <ScrollRuler scrollRef={libraryScrollRef} />
           {recorrectError && (
             <ErrorNote
               error={recorrectError}

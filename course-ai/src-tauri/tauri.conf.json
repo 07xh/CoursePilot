@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "course-ai",
+        "title": "CoursePilot",
         "create": false,
         "width": 1100,
         "height": 720,

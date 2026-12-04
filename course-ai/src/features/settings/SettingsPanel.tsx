@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronRight } from "lucide-react";
 import { ViewHeader } from "@/ui/view-header";
@@ -71,6 +71,8 @@ export function SettingsPanel({
   // 设置面板自身随 .ca-app 宽度走窄屏下钻；非宽屏即紧凑。
   const settingsRef = useRef<HTMLDivElement>(null);
   const compact = useContainerWidth(settingsRef) !== "wide";
+  const stgNavRef = useRef<HTMLElement>(null);
+  const [stgInd, setStgInd] = useState<{ y: number; h: number } | null>(null);
 
   const categories = SETTINGS_CATEGORIES;
   const activeCategory =
@@ -78,6 +80,17 @@ export function SettingsPanel({
   // 窄屏下「进入了某分类」才显示详情；宽屏始终显示当前分类。
   const inDetail = compact && routeCategory !== null;
   const shownCategory = compact ? (inDetail ? activeCategory : null) : activeCategory;
+  useLayoutEffect(() => {
+    if (compact) return;
+    const nav = stgNavRef.current;
+    if (!nav) return;
+    const currentBtn = nav.querySelector<HTMLElement>("[aria-current=\"page\"]");
+    if (!currentBtn) {
+      setStgInd(null);
+      return;
+    }
+    setStgInd({ y: currentBtn.offsetTop, h: currentBtn.offsetHeight });
+  }, [activeCategory, compact]);
 
   function applySettingsExit(intent: PendingSettingsExit) {
     if (intent.kind === "category") {
@@ -165,9 +178,17 @@ export function SettingsPanel({
       <div className="flex min-h-0 flex-1">
         {!compact && (
           <nav
+            ref={stgNavRef}
             aria-label={t("settings.category")}
-            className="flex w-52 flex-none flex-col gap-0.5 overflow-y-auto border-r border-[var(--border-subtle)] bg-[var(--surface-sidebar)] p-3"
+            className="ca-stg-nav flex w-52 flex-none flex-col gap-0.5 overflow-y-auto border-r border-[var(--border-subtle)] bg-[var(--surface-sidebar)] p-3"
           >
+            {stgInd && (
+              <span
+                className="ca-stg-ind"
+                aria-hidden="true"
+                style={{ height: `${stgInd.h}px`, transform: `translateY(${stgInd.y}px)` }}
+              />
+            )}
             {categories.map((key) => {
               const meta = CATEGORY_META[key];
               const active = key === activeCategory;
@@ -178,7 +199,7 @@ export function SettingsPanel({
                   aria-current={active ? "page" : undefined}
                   className={`flex w-full items-center rounded-md px-2.5 py-1.5 text-left ca-t-sm transition ${
                     active
-                      ? "bg-[var(--surface-card-hover)] font-medium text-[var(--text-strong)]"
+                      ? "font-medium text-[var(--text-strong)]"
                       : "text-[var(--text-normal)] hover:bg-[var(--surface-card-hover)]"
                   }`}
                 >

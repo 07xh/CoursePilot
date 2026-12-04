@@ -7,9 +7,6 @@ import { MoreStudyPanel } from "./MoreStudyPanel";
 vi.mock("./QuizPanel", () => ({
   QuizPanel: () => <div>练习内容</div>,
 }));
-vi.mock("./SlidesPanel", () => ({
-  SlidesPanel: () => <div>课件内容</div>,
-}));
 vi.mock("./MindmapPanel", () => ({
   MindmapPanel: () => <div>脑图内容</div>,
 }));
@@ -33,9 +30,6 @@ describe("MoreStudyPanel", () => {
     );
     expect(await screen.findByText("练习内容")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "课件" }));
-    expect(await screen.findByText("课件内容")).toBeInTheDocument();
-
     fireEvent.click(screen.getByRole("button", { name: "脑图" }));
     expect(await screen.findByText("脑图内容")).toBeInTheDocument();
 
@@ -47,12 +41,12 @@ describe("MoreStudyPanel", () => {
   });
 
   it("opens directly on the given initial view (legacy quiz tab migration)", async () => {
-    render(<MoreStudyPanel videoId="video-1" initialView="slides" />);
+    render(<MoreStudyPanel videoId="video-1" initialView="mindmap" />);
 
-    expect(screen.getByRole("button", { name: "课件" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "脑图" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
-    expect(await screen.findByText("课件内容")).toBeInTheDocument();
+    expect(await screen.findByText("脑图内容")).toBeInTheDocument();
   });
 });

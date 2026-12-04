@@ -35,6 +35,9 @@ import { useStudyNav } from "@/stores/studyNav";
 import type { StudyTarget } from "@/lib/backgroundTasks";
 import type { ShellNav } from "./shellNav";
 import { SHORTCUT_HELP_EVENT } from "./ShortcutHelp";
+import { cycleGlassMode } from "@/lib/marginMotion";
+
+export const OPEN_COMMAND_PALETTE_EVENT = "course-ai:open-command-palette";
 
 type Entry = PaletteEntry & {
   icon: LucideIcon;
@@ -51,7 +54,7 @@ const STUDY_TABS: { id: string; target: StudyTarget; i18nKey: string }[] = [
   { id: "transcript", target: { tab: "transcript" }, i18nKey: "palette.tab.transcript" },
   { id: "notes", target: { tab: "notes" }, i18nKey: "palette.tab.notes" },
   { id: "quiz", target: { tab: "more", moreView: "quiz" }, i18nKey: "palette.tab.quiz" },
-  { id: "slides", target: { tab: "more", moreView: "slides" }, i18nKey: "palette.tab.slides" },
+  { id: "slides", target: { tab: "slides" }, i18nKey: "palette.tab.slides" },
   { id: "mindmap", target: { tab: "more", moreView: "mindmap" }, i18nKey: "palette.tab.mindmap" },
 ];
 
@@ -59,22 +62,29 @@ const STUDY_TABS: { id: string; target: StudyTarget; i18nKey: string }[] = [
  * 命令面板：一个输入框找课程、视频、页面和设置分类；当前开着视频时，输入「12:30」直接跳过去。
  * 只在桌面上用快捷键叫出来（手机没有键盘，入口已经在底栏和课程列表里）。
  */
-export function CommandPalette({ nav }: { nav: ShellNav }) {
+export function CommandPalette({ nav, onToggleSidebar }: { nav: ShellNav; onToggleSidebar?: () => void }) {
   const [open, setOpen] = useState(false);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (!isPaletteShortcut(event)) return;
+      const target = event.target as HTMLElement | null;
+      const slash = event.key === "/" && !event.metaKey && !event.ctrlKey && !event.altKey && !target?.closest?.("input, textarea, select, [contenteditable=true]");
+      if (!isPaletteShortcut(event) && !slash) return;
       event.preventDefault();
       setOpen((value) => !value);
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    const onOpen = () => setOpen(true);
+    window.addEventListener(OPEN_COMMAND_PALETTE_EVENT, onOpen);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener(OPEN_COMMAND_PALETTE_EVENT, onOpen);
+    };
   }, []);
   if (!open) return null;
-  return <PaletteDialog nav={nav} onClose={() => setOpen(false)} />;
+  return <PaletteDialog nav={nav} onToggleSidebar={onToggleSidebar} onClose={() => setOpen(false)} />;
 }
 
-function PaletteDialog({ nav, onClose }: { nav: ShellNav; onClose: () => void }) {
+function PaletteDialog({ nav, onClose, onToggleSidebar }: { nav: ShellNav; onClose: () => void; onToggleSidebar?: () => void }) {
   const { t } = useTranslation();
   const shell = useOptionalShell();
   const [query, setQuery] = useState("");
@@ -164,6 +174,8 @@ function PaletteDialog({ nav, onClose }: { nav: ShellNav; onClose: () => void })
     page("shortcuts", Keyboard, t("palette.page.shortcuts"), () => {
       window.dispatchEvent(new Event(SHORTCUT_HELP_EVENT));
     }, ["keyboard", "shortcuts", "hotkeys", "?"]);
+    page("glass", SlidersHorizontal, "切换玻璃材质", () => { cycleGlassMode(); }, ["glass", "材质"]);
+    if (onToggleSidebar) page("sidebar", Library, "切换侧栏", onToggleSidebar, ["sidebar", "侧栏"]);
     page("recycle", Trash2, t("palette.page.recycle"), nav.onOpenRecycleBin, ["trash"]);
     page("settings", Settings, t("palette.page.settings"), nav.onOpenSettings, ["settings", "preferences"]);
 
@@ -245,7 +257,7 @@ function PaletteDialog({ nav, onClose }: { nav: ShellNav; onClose: () => void })
       });
     }
     return out;
-  }, [courses, videoLists, nav, query, shell, t, focusRunning, contentHits, contentQuery]);
+  }, [courses, videoLists, nav, query, shell, t, focusRunning, contentHits, contentQuery, onToggleSidebar]);
 
   const results = useMemo(() => rankEntries(entries, query, query ? 8 : 5), [entries, query]);
   useEffect(() => setActive(0), [query]);

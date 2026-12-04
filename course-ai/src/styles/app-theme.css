@@ -6,14 +6,14 @@
    color-mix() 整条失效。 */
 :root,
 .ca-app {
-  /* 黑板绿：唯一的操作色。用户可在设置里换强调色，内联变量会覆盖这里（见 stores/theme.ts）。 */
-  --accent: #1d6b52;
-  --accent-press: #165641;
+  /* Apple HIG System Blue：主操作强调色。用户可在设置里换强调色，内联变量会覆盖这里（见 stores/theme.ts）。 */
+  --accent: #0071e3;
+  --accent-press: #005bb5;
   --on-accent: #ffffff;
   --on-accent-press: #ffffff;
-  --accent-weak: #e8f2ed;
-  --accent-weak-2: #d6e9df;
-  --accent-text: #1a6a50;
+  --accent-weak: #e8f3ff;
+  --accent-weak-2: #d2e7ff;
+  --accent-text: #0066cc;
   --video-accent: #ffd60a;
   --bg-app: var(--surface-app);
   --bg-sidebar: var(--surface-sidebar);
@@ -27,10 +27,10 @@
   --line: var(--border-subtle);
   --line-soft: var(--border-faint);
   --line-strong: var(--border-strong);
-  --r-xs: 4px;
-  --r-sm: 6px;
-  --r-md: 8px;
-  --r-lg: 12px;
+  --r-xs: 6px;
+  --r-sm: 8px;
+  --r-md: 10px;
+  --r-lg: 14px;
   /* 进度与品牌面一律纯色：渐变 / 光晕是模板化界面的标志，颜色只表达含义（选中、主操作、进度）。
      变量名保留，供进度条、logo 等处继续引用。 */
   --grad-accent: var(--accent);
@@ -111,13 +111,13 @@
 
 :root[data-theme="dark"],
 .ca-app[data-theme="dark"] {
-  --accent: #5cc49b;
-  --accent-press: #7ad3ae;
-  --on-accent: #0c1a14;
-  --on-accent-press: #0c1a14;
-  --accent-weak: #1f3a2f;
-  --accent-weak-2: #27493b;
-  --accent-text: #6fd0a8;
+  --accent: #0a84ff;
+  --accent-press: #409cff;
+  --on-accent: #000000;
+  --on-accent-press: #000000;
+  --accent-weak: #132842;
+  --accent-weak-2: #1a375c;
+  --accent-text: #409cff;
   --video-accent: #ffd60a;
   /* 深色控制栏是近黑面：seek 填充改用 --video-accent（为近黑派生的亮色）渐层，
      起始端 ≥4.5:1、亮化端更高，全程满足非文字 3:1。 */

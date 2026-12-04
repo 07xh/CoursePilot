@@ -325,7 +325,7 @@ describe("Home selected-video integration", () => {
     ).toBeInTheDocument();
     // 练习已并入更多，是这里的默认视图。
     expect(screen.getByRole("button", { name: "练习" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "课件" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "课件" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "脑图" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "片段" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "搜索" })).toBeInTheDocument();

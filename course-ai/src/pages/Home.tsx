@@ -4,6 +4,10 @@ import { useTranslation } from "react-i18next";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { AppSidebar } from "@/features/shell/AppSidebar";
 import { AppRail } from "@/features/shell/AppRail";
+import { FloatingWorkbenchMenu } from "@/features/workspace/FloatingWorkbenchMenu";
+import { ListeningModeOverlay } from "@/features/workspace/ListeningModeOverlay";
+import { initMarginRuntime } from "@/lib/marginMotion";
+import { AmbientBackground } from "@/ui/AmbientBackground";
 import type { ShellNav } from "@/features/shell/shellNav";
 import type { ConceptNavigationState } from "@/features/knowledge/ConceptsPanel";
 import { useReviewReturn } from "@/stores/reviewReturn";
@@ -53,7 +57,7 @@ import { useHomeRoute } from "@/app/homeRoute";
 import { ShellContext, type KnowledgeReturnState, type Shell } from "@/app/shell";
 import { MAIN_VIEW_COMPONENTS } from "@/app/mainViews";
 import { useAndroidBack, useTransientDismissal } from "@/features/shell/systemBack";
-import { CommandPalette } from "@/features/shell/CommandPalette";
+import { CommandPalette, OPEN_COMMAND_PALETTE_EVENT } from "@/features/shell/CommandPalette";
 import { ShortcutHelp } from "@/features/shell/ShortcutHelp";
 import { useFocusTicker } from "@/features/shell/useFocusTicker";
 
@@ -123,6 +127,8 @@ export function Home() {
   const toggleAssistant = useAssistantUi((s) => s.toggle);
   // 库内标题过滤（前端过滤，不落存储；切课程时清空）。
   const [videoQuery, setVideoQuery] = useState("");
+  const [listeningOpen, setListeningOpen] = useState(false);
+  useEffect(() => initMarginRuntime(), []);
   // 统一侧栏折叠状态：分视图记忆（课程库 / 工作台）。
   const [sidebarCollapsed, setSidebarCollapsed] = useState<SidebarCollapsed>(readSidebarCollapsed);
   const queue = useProcessingQueue({ selectedCourseId });
@@ -685,8 +691,13 @@ export function Home() {
       style={accentVars(accent, theme, customAccent) as CSSProperties}
       className="ca-app"
     >
+      <AmbientBackground theme={theme} />
       {isPhoneDevice ? null : sidebarIsCollapsed ? (
-        <AppRail nav={shellNav} onExpandSidebar={() => toggleSidebarCollapsed()} />
+        <AppRail
+          nav={shellNav}
+          onExpandSidebar={() => toggleSidebarCollapsed()}
+          onOpenCommandPalette={() => window.dispatchEvent(new Event(OPEN_COMMAND_PALETTE_EVENT))}
+        />
       ) : (
         <AppSidebar
               nav={shellNav}
@@ -758,7 +769,7 @@ export function Home() {
           onGuide={(text) => useInlineAsk.getState().askAbout(text, null, "socratic")}
         />
       )}
-      {!isPhoneDevice && <CommandPalette nav={shellNav} />}
+      {!isPhoneDevice && <CommandPalette nav={shellNav} onToggleSidebar={toggleSidebarCollapsed} />}
       {!isPhoneDevice && <ShortcutHelp />}
       <TaskCompletionNotices
         isWatching={isWatchingTask}
@@ -784,6 +795,30 @@ export function Home() {
           isPhoneDevice && !showSettings && !showRecycleBin && !showDashboard
         }
       />
+      {!isPhoneDevice && isWorkbenchView && (
+        <FloatingWorkbenchMenu
+          actions={[
+            { id: "back", label: "返回课程库", en: "LIBRARY", onSelect: returnFromVideo },
+            { id: "listen", label: "沉浸精听", en: "LISTENING", onSelect: () => setListeningOpen(true) },
+            { id: "cmd", label: "快捷命令", en: "COMMAND", onSelect: () => window.dispatchEvent(new Event(OPEN_COMMAND_PALETTE_EVENT)) },
+            { id: "ai", label: "学习助手", en: "ASSISTANT", onSelect: toggleAssistant },
+            { id: "theme", label: isLightTheme ? "暗色黑板" : "浅色暖纸", en: "THEME", onSelect: toggleTheme },
+            { id: "sidebar", label: sidebarIsCollapsed ? "展开侧栏" : "专注收起", en: "SIDEBAR", onSelect: toggleSidebarCollapsed },
+          ]}
+        />
+      )}
+      {isWorkbenchView && selectedVideo && (
+        <ListeningModeOverlay
+          open={listeningOpen}
+          title={selectedVideo.title}
+          courseName={selectedCourse?.name ?? null}
+          currentMs={playerMs}
+          lines={[]}
+          onSeekMs={(ms) => usePlayer.getState().requestSeek(ms)}
+          onClose={() => setListeningOpen(false)}
+        />
+      )}
+
       {/* 新手引导：课程库空着、课程里还没视频、课程页有了视频、第一次进工作台，各出现一次。 */}
       <AppTours
         library={mainView === "library" && !selectedCourseId && coursesLoaded && courses.length === 0}
