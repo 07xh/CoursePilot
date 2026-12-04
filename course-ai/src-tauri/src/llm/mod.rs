@@ -1,5 +1,6 @@
 pub mod agent;
 pub mod anthropic;
+pub mod bililearn_reuse;
 pub mod catalog;
 pub mod factory;
 pub mod gemini;

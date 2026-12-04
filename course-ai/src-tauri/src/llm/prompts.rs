@@ -63,7 +63,7 @@ pub fn chapters_request(model: &str, transcript: &str) -> ChatRequest {
 }
 
 pub fn notes_request(model: &str, transcript: &str) -> ChatRequest {
-    base(
+    let mut request = base(
         "notes",
         model,
         concat!(
@@ -86,7 +86,16 @@ pub fn notes_request(model: &str, transcript: &str) -> ChatRequest {
         ),
         transcript,
         "根据讲稿写笔记。",
-    )
+    );
+    // BiliLearn-AI 学科组织与教材式讲解规范进入生产 Prompt；
+    // CoursePilot 原有 Markdown 产物协议、时间戳约束和共享讲稿前缀保持不变。
+    if let Some(system) = request.system.as_mut() {
+        system.push_str("\n\n学科组织规范（按课程内容选择，不要强行套用）：\n");
+        system.push_str(crate::llm::bililearn_reuse::SUBJECT_STYLE_GUIDANCE);
+        system.push_str("\n\n");
+        system.push_str(crate::llm::bililearn_reuse::NOTE_QUALITY_GUIDANCE);
+    }
+    request
 }
 
 /// 助手把「整理成笔记」的请求落成一段可追加进视频笔记的 Markdown。
@@ -445,6 +454,26 @@ mod tests {
         for gone in ["题型定位", "审题方法", "答案示范", "AI生成的图文笔记"] {
             assert!(!system.contains(gone), "不该再要求固定小节 {gone}");
         }
+    }
+
+    #[test]
+    fn notes_prompt_includes_bililearn_subject_and_teaching_guidance() {
+        let req = notes_request("m", "[00:01] 课程内容");
+        let system = req.system.unwrap();
+
+        for required in [
+            "数理类",
+            "计算机类",
+            "英语",
+            "定理/公式推导（分步）",
+            "方法选择依据",
+            "不得为了结构完整而编造内容",
+        ] {
+            assert!(system.contains(required), "notes prompt should include {required}");
+        }
+        // BiliLearn 的教材结构是指导而非强制目录：不能为了填满模板而补造未讲内容。
+        assert!(system.contains("不要强行套用"));
+        assert!(system.contains("只写视频真讲过的"));
     }
 
     #[test]
