@@ -49,3 +49,17 @@ Source adapters must not own summarization, question generation, RAG, or review 
 - Validation for source identity, text units, time ranges, and page numbers.
 - Unit tests pass on Linux, Windows, and Android/iOS-compatible Rust targets.
 - No runtime dependency or database migration is introduced.
+
+
+## First live adapter: existing videos and transcripts
+
+The first adapter now maps the current `Video` and `TranscriptSegment` Rust models into the v1 contract without changing the database or existing processing path:
+
+- Existing video IDs are preserved as `asset_id`; course IDs and titles are copied from the legacy row.
+- Known source types normalize to stable adapter keys: `bilibili`, `local_file`, `youtube`, or `remote_url`.
+- Existing provider IDs are extracted only for recognized Bilibili and YouTube URL shapes. The original URI remains authoritative.
+- Transcript rows become timestamped `ContentUnit` values. Their unit IDs include the existing transcript row ID; segment order, subtitle language, and time range are retained.
+- Foreign-video rows, negative segment indices, invalid time ranges, and blank transcript text are rejected.
+- The adapter is read-only. It does not write a second copy of the content, migrate tables, or claim that downstream RAG / notes / quizzes have already been rewired.
+
+The adapter is covered by deterministic unit tests for source normalization, stable IDs, ordering, timestamp provenance, and invalid-input rejection. The next adapter can target slide OCR or PDF text using the same asset/unit/evidence contract.
