@@ -15,6 +15,7 @@ import { useTranslation } from "react-i18next";
 import { useAssistantUi } from "@/stores/assistant";
 import { toggleThemeFrom, type ShellNav } from "./shellNav";
 import { BackgroundTasksButton } from "./BackgroundTasks";
+import { FocusTimerButton } from "./FocusTimer";
 
 /**
  * 侧栏收起时的细 rail：结合 MARGIN Expandable Tabs 滑动指示片（.ca-rail-thumb），
@@ -120,6 +121,7 @@ export function AppRail({
           <span className="rail-dot" aria-hidden="true" />
         )}
       </button>
+      <FocusTimerButton variant="rail" />
       <BackgroundTasksButton variant="rail" onOpenTask={nav.onOpenTask} />
       <div className="rail-sp" />
       <div className="rail-divider" aria-hidden="true" />

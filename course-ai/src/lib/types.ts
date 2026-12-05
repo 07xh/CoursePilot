@@ -89,6 +89,12 @@ export interface SearchHit {
   transcript_count: number;
 }
 
+/** 命令面板里的全局搜索：哪门课的哪条命中。 */
+export interface GlobalSearchHit extends SearchHit {
+  course_id: string;
+  course_name: string;
+}
+
 export interface SearchResult {
   hits: SearchHit[];
   /** 这次是否也搜了文稿（跟随设置「也搜文稿」）。 */
@@ -178,6 +184,50 @@ export interface PlaylistInfo {
   title: string;
   episodes: PlaylistEpisode[];
 }
+
+/** B站当前登录账号创建的收藏夹。id 是完整 media_id。 */
+export interface BilibiliFavoriteFolder {
+  id: string;
+  title: string;
+  media_count: number;
+  is_private: boolean;
+}
+
+/** 收藏夹中可导入的普通视频；page_count 是该视频的分 P 总数。 */
+export interface BilibiliFavoriteMedia {
+  bvid: string;
+  url: string;
+  title: string;
+  uploader: string | null;
+  duration_ms: number | null;
+  page_count: number;
+  fav_time: number | null;
+}
+
+/** 收藏夹完整分页结果；skipped_count 是失效或非视频条目数。 */
+export interface BilibiliFavoriteInfo {
+  folder_id: string;
+  title: string;
+  total_count: number;
+  items: BilibiliFavoriteMedia[];
+  skipped_count: number;
+}
+
+/** 收藏夹读取期间的逐页进度。 */
+export interface BilibiliFavoriteProbeProgress {
+  type: "progress";
+  page: number;
+  fetched_count: number;
+  total_count: number;
+  skipped_count: number;
+  has_more: boolean;
+}
+
+export type BilibiliFavoriteProbeEvent =
+  | BilibiliFavoriteProbeProgress
+  | { type: "done"; info: BilibiliFavoriteInfo }
+  | { type: "error"; message: string }
+  | { type: "cancelled" };
 
 export interface TranscriptSegment {
   id: number;
@@ -297,7 +347,7 @@ export type QuizStyle = "recall" | "apply" | "correct" | "contrast";
 
 export interface QuizQuestion {
   /** correct：找错改错（题干是一句带错的话，answer 是改正后的说法）；short：简答。 */
-  type: "single" | "multi" | "judge" | "correct" | "short";
+  type: "single" | "multi" | "judge" | "fill" | "correct" | "short";
   stem: string;
   options?: string[];
   answer: string | string[] | boolean;

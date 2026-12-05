@@ -11,6 +11,11 @@ interface State {
   pendingSeek: { videoId: string; ms: number; keepClipQueue?: boolean } | null;
   /** 递增的「暂停」请求：费曼复述要录音时用，别让麦克风把讲课声录进去。 */
   pauseRequest: number;
+  /** 外部学习界面只控制当前视频的实际播放器。 */
+  playToggleRequest: { videoId: string; nonce: number } | null;
+  playingVideoId: string | null;
+  requestPlayToggle: (videoId: string) => void;
+  setVideoPlaying: (videoId: string, playing: boolean) => void;
   setVideo: (id: string | null) => void;
   setCurrentMs: (ms: number) => void;
   setDurationMs: (ms: number) => void;
@@ -33,6 +38,12 @@ export const usePlayer = create<State>((set) => ({
   seekRequest: null,
   pendingSeek: null,
   pauseRequest: 0,
+  playToggleRequest: null,
+  playingVideoId: null,
+  requestPlayToggle: (videoId) => set({ playToggleRequest: { videoId, nonce: ++nonce } }),
+  setVideoPlaying: (videoId, playing) => set((state) => ({
+    playingVideoId: playing ? videoId : state.playingVideoId === videoId ? null : state.playingVideoId,
+  })),
   setVideo: (id) =>
     set({ videoId: id, currentMs: 0, durationMs: 0, seekRequest: null }),
   setCurrentMs: (ms) => set({ currentMs: ms }),

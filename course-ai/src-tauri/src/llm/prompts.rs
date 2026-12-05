@@ -63,7 +63,7 @@ pub fn chapters_request(model: &str, transcript: &str) -> ChatRequest {
 }
 
 pub fn notes_request(model: &str, transcript: &str) -> ChatRequest {
-    base(
+    let mut request = base(
         "notes",
         model,
         concat!(
@@ -86,7 +86,16 @@ pub fn notes_request(model: &str, transcript: &str) -> ChatRequest {
         ),
         transcript,
         "根据讲稿写笔记。",
-    )
+    );
+    // BiliLearn-AI 学科组织与教材式讲解规范进入生产 Prompt；
+    // CoursePilot 原有 Markdown 产物协议、时间戳约束和共享讲稿前缀保持不变。
+    if let Some(system) = request.system.as_mut() {
+        system.push_str("\n\n学科组织规范（按课程内容选择，不要强行套用）：\n");
+        system.push_str(crate::llm::bililearn_reuse::SUBJECT_STYLE_GUIDANCE);
+        system.push_str("\n\n");
+        system.push_str(crate::llm::bililearn_reuse::NOTE_QUALITY_GUIDANCE);
+    }
+    request
 }
 
 /// 助手把「整理成笔记」的请求落成一段可追加进视频笔记的 Markdown。
@@ -123,8 +132,8 @@ pub fn note_snippet_request(model: &str, topic: &str, points: &str) -> ChatReque
 /// 各出题风格要考什么、出哪些题型。键与 `pipeline::quiz::QuizStyle::id` 一致。
 fn quiz_style_rules(style: &str) -> &'static str {
     match style {
-        "apply" => "风格：理解应用。出 5-7 道题，题型用 single / multi / judge，可以有 1-2 道 short。\
-                    题干要设置**课上没出现过的新情境**（新例子、新数据、换一个领域的类比），\
+        "apply" => "风格：理解应用。出 5-7 道题，题型用 single / multi / judge / fill，可以有 1-2 道 short。\
+                    fill 每题 1-3 个空，答案必须能从讲稿推导。题干要设置**课上没出现过的新情境**（新例子、新数据、换一个领域的类比），\
                     但判断依据必须是课上讲过的原理：学生只靠回忆老师的原话答不出来，理解了原理才答得对。\
                     ref_ms 指向讲这条原理的那一行，explanation 说明怎样用这条原理推出答案。",
         "correct" => "风格：找错改错。出 4-6 道 correct 题，再加 1-2 道 judge。\
@@ -132,12 +141,12 @@ fn quiz_style_rules(style: &str) -> &'static str {
                       概念混淆、条件遗漏、因果颠倒、公式或步骤用错、把特例当通例。不要错在错别字或无关细节上。\
                       answer 写改正后的完整说法；key_points 写 1-3 条判分要点（错在哪、应改成什么）；\
                       explanation 一句话说明错因。",
-        "contrast" => "风格：易混辨析。出 5-7 道题，题型用 single / multi / judge。\
-                       每道题围绕课上一组容易混淆的概念、条件或方法，问在具体情形下该用哪个、两者差在哪；\
+        "contrast" => "风格：易混辨析。出 5-7 道题，题型用 single / multi / judge / fill。\
+                       fill 用于辨析术语、条件或方法的关键差异；每道题围绕课上一组容易混淆的概念、条件或方法，问在具体情形下该用哪个、两者差在哪；\
                        干扰项就是它的「近亲」。",
         // recall：记忆巩固
-        _ => "风格：记忆巩固。出 5-8 道题，题型用 single / multi / judge，覆盖不同章节，\
-              考定义、结论、条件和步骤的准确理解；题干尽量给具体情境，问该怎么判断或怎么处理。",
+        _ => "风格：记忆巩固。出 5-8 道题，题型用 single / multi / judge / fill，覆盖不同章节，\
+              fill 用于考查关键术语、公式和结论；考定义、结论、条件和步骤的准确理解；题干尽量给具体情境，问该怎么判断或怎么处理。",
     }
 }
 
@@ -154,9 +163,9 @@ pub fn quiz_request(model: &str, transcript: &str, style: &str, extra: &str) -> 
     let user = format!(
         "{style_rules}\n\n\
          输出 JSON 数组，每项字段：\
-         type（single 单选 | multi 多选 | judge 判断 | correct 找错改错 | short 简答）、stem 题干、\
+         type（single 单选 | multi 多选 | judge 判断 | fill 填空 | correct 找错改错 | short 简答）、stem 题干、\
          options（只有 single / multi 有，字符串数组）、\
-         answer（single 为选项原文字符串，multi 为选项原文数组，judge 为 true 或 false，correct / short 为一段文字）、\
+         answer（single 为选项原文字符串，multi 为选项原文数组，judge 为 true 或 false，fill 为按空位顺序排列的答案组字符串，correct / short 为一段文字）、\
          option_notes（只有 single / multi 有，与 options 一一对应，每项一句：对的为什么对，错的错在哪、对应哪种误解）、\
          key_points（只有 correct / short 有，1-3 条判分要点）、\
          explanation（一句话，指出依据在讲稿的哪个说法上；不要复述题干，不要展开教学）、\
@@ -166,9 +175,11 @@ pub fn quiz_request(model: &str, transcript: &str, style: &str, extra: &str) -> 
          2. 干扰项要「像真的」：是学这部分时真会产生的误解或易混点（可以不是老师原话，但讲稿内容要能判它错）；\
             和正确项长短、句式、专业程度相近；不要用「以上都对 / 以上都不对」，不要只有错误项带「一定、总是、从不」这类绝对词；\
             正确项的位置要分散。造不出像样干扰项的考点，改出判断题或跳过——不要编一眼能排除的选项凑数。\
-         3. single 至少 4 个选项；multi 有 2 个及以上正确项；judge、correct、short 不要给 options。\
-         4. answer 必须与 options 完全一致（用选项原文，不要用字母 A/B/C）。\
-         5. 题干、选项、解析里的{formula}JSON 字符串里的反斜杠要写成两个（\\\\）。{extra}",
+         3. single 至少 4 个选项；multi 有 2 个及以上正确项；judge、fill、correct、short 不要给 options。\
+         4. fill 题干每个空用连续 4 个下划线 ____ 标记，每题 1-3 个空；answer 按空位顺序给出，\
+            同一空的等价答案用「 / 」分隔，不同空用「 | 」分隔；不得漏空或多空。\
+         5. answer 必须与 options 完全一致（用选项原文，不要用字母 A/B/C）。\
+         6. 题干、选项、解析里的{formula}JSON 字符串里的反斜杠要写成两个（\\\\）。{extra}",
         style_rules = quiz_style_rules(style),
         formula = formula_rule!(),
     );
@@ -310,19 +321,25 @@ pub fn digest_request(model: &str, chunk: &str) -> ChatRequest {
 ///
 /// 对话历史没有讲稿版 `digest_request` 要摘的 [mm:ss] 原句，直接复用会让模型在
 /// 历史里找不存在的行首时间戳；这里只保留「用户问过什么、查到过什么、达成了什么」——
-/// 后续轮次真正需要的上下文，体量压进 300 字。
+/// 后续轮次真正需要的上下文，分成概要 / 约束 / 已确认 / 待继续四项，约束（用户说过「用英文答」之类）单列，压几次都不丢。
 pub fn history_digest_request(model: &str, history: &str) -> ChatRequest {
     ChatRequest {
         model: model.to_string(),
-        system: Some("你是对话压缩助手。输出纯文本，不要代码围栏、不要任何解释。".into()),
+        system: Some(
+            "你是对话压缩助手。只输出一个 JSON 对象，不要代码围栏、不要任何解释。".into(),
+        ),
         cacheable_context: None,
         messages: vec![ChatMessage::user(format!(
-            "把下面这段更早的用户与助手对话压成一条要点摘要：\n{history}\n\n\
-                 要求：\n\
-                 - 按时间顺序列出：用户问过什么、助手查到过什么资料、得出过什么结论、\n\
-                   还有哪些待确认的操作（如「重命名/删除提案待确认」）；\n\
-                 - 保留具体名词与结论（课程名、视频名、搜索结果），丢掉寒暄和过程；\n\
-                 - 不超过 300 字；只用对话里有的内容，不要补充。"
+            "把下面这段更早的用户与助手对话压成要点，之后的对话只能看到这份要点：\n{history}\n\n\
+                 输出格式：{{\"summary\":\"…\",\"constraints\":[…],\"confirmed_facts\":[…],\"open_threads\":[…]}}\n\
+                 - summary：按时间顺序一段话说清用户问过什么、助手查到过什么、得出过什么结论；\n\
+                 - constraints：用户提过的、之后回答还要继续遵守的要求和偏好\
+                   （如「用英文回答」「别给代码」「只看第三章」），原话照录要点；\n\
+                 - confirmed_facts：已经查实或用户确认过的事实，带上具体名词\
+                   （课程名、视频名、时间点、搜索结果）；\n\
+                 - open_threads：还没做完的事（待确认的重命名/删除提案、说好下次接着讲的内容）；\n\
+                 - 对话开头若已有一份更早的要点摘要，把它的各项并进来，约束不要丢；\n\
+                 - 没有的项给空数组；总共不超过 400 字；只用对话里有的内容，不要补充，丢掉寒暄和过程。"
         ))],
         temperature: 0.2,
         tools: Vec::new(),
@@ -445,6 +462,40 @@ mod tests {
         for gone in ["题型定位", "审题方法", "答案示范", "AI生成的图文笔记"] {
             assert!(!system.contains(gone), "不该再要求固定小节 {gone}");
         }
+    }
+
+    #[test]
+    fn notes_prompt_includes_bililearn_subject_and_teaching_guidance() {
+        let req = notes_request("m", "[00:01] 课程内容");
+        let system = req.system.unwrap();
+
+        for required in [
+            "数理类",
+            "计算机类",
+            "英语",
+            "定理/公式推导（分步）",
+            "方法选择依据",
+            "不得为了结构完整而编造内容",
+        ] {
+            assert!(system.contains(required), "notes prompt should include {required}");
+        }
+        // BiliLearn 的教材结构是指导而非强制目录：不能为了填满模板而补造未讲内容。
+        assert!(system.contains("不要强行套用"));
+        assert!(system.contains("只写视频真讲过的"));
+    }
+
+    #[test]
+    fn quiz_styles_allow_fill_questions_without_forcing_them() {
+        for style in ["recall", "apply", "contrast"] {
+            assert!(
+                quiz_style_rules(style).contains("fill"),
+                "{style} should permit fill questions"
+            );
+        }
+        assert!(
+            quiz_style_rules("correct").contains("correct"),
+            "correction style keeps its dedicated question type"
+        );
     }
 
     #[test]

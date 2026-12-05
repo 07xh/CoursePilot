@@ -1,18 +1,20 @@
 import { ArrowLeft, Headphones, Pause, Play } from "lucide-react";
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { isMotionReduced } from "@/lib/marginMotion";
 import { formatMs } from "@/lib/time";
+import { findActiveSegmentIndex } from "@/lib/transcript";
 
 /**
  * 沉浸聆听模式（复刻 jiuyang5354/bilibili-margin music-mode.ts / music-mode.css）。
  * - 从工作台悬浮菜单进入，按 Esc 或「返回普通工作台」退出
- * - 左侧展示课程封面卡片与 24 柱实时频谱律动条（减动效时静止）
+ * - 左侧展示课程封面卡片与 24 柱播放状态装饰律动条（减动效时静止）
  * - 右侧展示同步字幕 / 文稿流，点击任意一句即可跳转到对应时间点
  */
 
 export interface ListeningLine {
   id: string;
-  startMs: number;
+  start_ms: number;
+  end_ms: number;
   text: string;
 }
 
@@ -25,6 +27,8 @@ export function ListeningModeOverlay({
   currentMs,
   playing,
   lines,
+  loading = false,
+  loadError = false,
   onTogglePlay,
   onSeekMs,
   onClose,
@@ -35,6 +39,8 @@ export function ListeningModeOverlay({
   currentMs: number;
   playing?: boolean;
   lines: ListeningLine[];
+  loading?: boolean;
+  loadError?: boolean;
   onTogglePlay?: () => void;
   onSeekMs: (ms: number) => void;
   onClose: () => void;
@@ -54,15 +60,14 @@ export function ListeningModeOverlay({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [open, onClose]);
 
-  const activeIdx = useMemo(() => {
-    if (lines.length === 0) return -1;
-    let found = 0;
-    for (let i = 0; i < lines.length; i += 1) {
-      if (lines[i].startMs <= currentMs) found = i;
-      else break;
+  const activeIdx = findActiveSegmentIndex(lines, currentMs);
+  const activeLine = useRef<HTMLButtonElement>(null);
+  const activeId = lines[activeIdx]?.id;
+  useEffect(() => {
+    if (open && activeId !== undefined) {
+      activeLine.current?.scrollIntoView?.({ block: "nearest", behavior: "auto" });
     }
-    return found;
-  }, [lines, currentMs]);
+  }, [open, activeId]);
 
   if (!open) return null;
 
@@ -131,7 +136,11 @@ export function ListeningModeOverlay({
         </div>
 
         <div className="ca-listen-lyrics" role="list" aria-label="同步文稿">
-          {lines.length === 0 ? (
+          {loadError && lines.length === 0 ? (
+            <div className="ca-listen-empty" role="alert">文稿加载失败，请返回工作台重试。</div>
+          ) : loading && lines.length === 0 ? (
+            <div className="ca-listen-empty" role="status">正在加载课程文稿…</div>
+          ) : lines.length === 0 ? (
             <div className="ca-listen-empty">
               暂无字幕文稿，可在工作台生成字幕后进入沉浸精听。
             </div>
@@ -141,12 +150,14 @@ export function ListeningModeOverlay({
               return (
                 <button
                   key={line.id}
+                  ref={isCurrent ? activeLine : undefined}
+                  aria-current={isCurrent ? "true" : undefined}
                   type="button"
                   role="listitem"
                   className={`ca-listen-line${isCurrent ? " is-now" : ""}`}
-                  onClick={() => onSeekMs(line.startMs)}
+                  onClick={() => onSeekMs(line.start_ms)}
                 >
-                  <span className="ca-listen-ts">{formatMs(line.startMs)}</span>
+                  <span className="ca-listen-ts">{formatMs(line.start_ms)}</span>
                   <span className="ca-listen-txt">{line.text}</span>
                 </button>
               );

@@ -1,5 +1,6 @@
 import {
   AlertCircle,
+  Bookmark,
   Cable,
   ChevronDown,
   Download,
@@ -7,7 +8,9 @@ import {
   FolderInput,
   FolderPlus,
   HardDriveDownload,
+  GraduationCap,
   ListVideo,
+  Play,
   Plus,
 } from "lucide-react";
 import {
@@ -38,14 +41,23 @@ const CableImportDialog = lazy(() =>
 const BilibiliImportDialog = lazy(() =>
   import("./BilibiliImportDialog").then((m) => ({ default: m.BilibiliImportDialog })),
 );
+const BilibiliOnlineDialog = lazy(() =>
+  import("./BilibiliOnlineDialog").then((m) => ({ default: m.BilibiliOnlineDialog })),
+);
 const FolderImportDialog = lazy(() =>
   import("./FolderImportDialog").then((m) => ({ default: m.FolderImportDialog })),
 );
 const WebDavImportDialog = lazy(() =>
   import("./WebDavImportDialog").then((m) => ({ default: m.WebDavImportDialog })),
 );
+const ChaoxingImportDialog = lazy(() =>
+  import("./ChaoxingImportDialog").then((m) => ({ default: m.ChaoxingImportDialog })),
+);
 const PlaylistImportDialog = lazy(() =>
   import("./PlaylistImportDialog").then((m) => ({ default: m.PlaylistImportDialog })),
+);
+const BilibiliFavoritesImportDialog = lazy(() =>
+  import("./BilibiliFavoritesImportDialog").then((m) => ({ default: m.BilibiliFavoritesImportDialog })),
 );
 
 /** 单一「导入」入口：点开后可选「上传本地视频」或「下载网络视频（B 站 / 链接）」。 */
@@ -69,7 +81,11 @@ export function ImportVideoButton({
   // 导入失败的提示和菜单同一侧展开：按钮靠左时往右伸。
   const [alignLeft, setAlignLeft] = useState(false);
   const [showBili, setShowBili] = useState(false);
+  const [showOnline, setShowOnline] = useState(false);
+  const [downloadUrl, setDownloadUrl] = useState("");
   const [showPlaylist, setShowPlaylist] = useState(false);
+  const [showFavorites, setShowFavorites] = useState(false);
+  const [showChaoxing, setShowChaoxing] = useState(false);
   const [showDrive, setShowDrive] = useState(false);
   const [showCable, setShowCable] = useState(false);
   const [folderVideos, setFolderVideos] = useState<FolderVideo[] | null>(null);
@@ -231,6 +247,26 @@ export function ImportVideoButton({
               </span>
             </button>
 
+            <button
+              role="menuitem"
+              tabIndex={-1}
+              onClick={() => {
+                setMenuOpen(false);
+                setShowOnline(true);
+              }}
+              className="ca-touch-44 flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left hover:bg-[var(--surface-card-hover)]"
+            >
+              <Play className="mt-0.5 h-4 w-4 flex-none text-primary" />
+              <span className="min-w-0">
+                <span className="block text-sm font-medium text-[var(--text-strong)]">
+                  {t("bilibiliOnline.title")}
+                </span>
+                <span className="block text-xs text-[var(--text-muted)]">
+                  {t("bilibiliOnline.menuHint")}
+                </span>
+              </span>
+            </button>
+
             {cable && (
               <button
                 role="menuitem"
@@ -333,8 +369,47 @@ export function ImportVideoButton({
                     </span>
                   </span>
                 </button>
+
+                <button
+                  role="menuitem"
+                  tabIndex={-1}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setShowChaoxing(true);
+                  }}
+                  className="ca-touch-44 flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left hover:bg-[var(--surface-card-hover)]"
+                >
+                  <GraduationCap className="mt-0.5 h-4 w-4 flex-none text-primary" />
+                  <span className="min-w-0">
+                    <span className="block text-sm font-medium text-[var(--text-strong)]">
+                      {t("import.fromChaoxing")}
+                    </span>
+                    <span className="block text-xs text-[var(--text-muted)]">
+                      {t("import.fromChaoxingHint")}
+                    </span>
+                  </span>
+                </button>
               </>
             )}
+            <button
+              role="menuitem"
+              tabIndex={-1}
+              onClick={() => {
+                setMenuOpen(false);
+                setShowFavorites(true);
+              }}
+              className="ca-touch-44 flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left hover:bg-[var(--surface-card-hover)]"
+            >
+              <Bookmark className="mt-0.5 h-4 w-4 flex-none text-primary" />
+              <span className="min-w-0">
+                <span className="block text-sm font-medium text-[var(--text-strong)]">
+                  {t("import.importFavorites")}
+                </span>
+                <span className="block text-xs text-[var(--text-muted)]">
+                  {t(mobile ? "import.importFavoritesOnlineHint" : "import.importFavoritesHint")}
+                </span>
+              </span>
+            </button>
             {onCreateFolder && (
               <>
                 <div className="my-1 border-t border-[var(--border-faint)]" />
@@ -372,11 +447,29 @@ export function ImportVideoButton({
           />
         </Suspense>
       )}
+      {showOnline && (
+        <Suspense fallback={null}>
+          <BilibiliOnlineDialog
+            courseId={courseId}
+            onClose={() => setShowOnline(false)}
+            returnFocusRef={triggerRef}
+            onDownload={mobile ? undefined : (url) => {
+              setShowOnline(false);
+              setDownloadUrl(url);
+              setShowBili(true);
+            }}
+          />
+        </Suspense>
+      )}
       {showBili && (
         <Suspense fallback={null}>
           <BilibiliImportDialog
             courseId={courseId}
-            onClose={() => setShowBili(false)}
+            initialUrl={downloadUrl}
+            onClose={() => {
+              setShowBili(false);
+              setDownloadUrl("");
+            }}
             returnFocusRef={triggerRef}
           />
         </Suspense>
@@ -400,12 +493,32 @@ export function ImportVideoButton({
           />
         </Suspense>
       )}
+      {showChaoxing && (
+        <Suspense fallback={null}>
+          <ChaoxingImportDialog
+            courseId={courseId}
+            onClose={() => setShowChaoxing(false)}
+            returnFocusRef={triggerRef}
+          />
+        </Suspense>
+      )}
       {showPlaylist && (
         <Suspense fallback={null}>
           <PlaylistImportDialog
             courseId={courseId}
             onClose={() => setShowPlaylist(false)}
             returnFocusRef={triggerRef}
+          />
+        </Suspense>
+      )}
+      {showFavorites && (
+        <Suspense fallback={null}>
+          <BilibiliFavoritesImportDialog
+            courseId={courseId}
+            onClose={() => setShowFavorites(false)}
+            returnFocusRef={triggerRef}
+            onlineOnly={mobile}
+            onOpenOnline={() => { setShowFavorites(false); setShowOnline(true); }}
           />
         </Suspense>
       )}

@@ -4,7 +4,6 @@ import { useTranslation } from "react-i18next";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { AppSidebar } from "@/features/shell/AppSidebar";
 import { AppRail } from "@/features/shell/AppRail";
-import { CommandPalette } from "@/features/shell/CommandPalette";
 import { FloatingWorkbenchMenu } from "@/features/workspace/FloatingWorkbenchMenu";
 import { ListeningModeOverlay } from "@/features/workspace/ListeningModeOverlay";
 import { initMarginRuntime } from "@/lib/marginMotion";
@@ -58,6 +57,9 @@ import { useHomeRoute } from "@/app/homeRoute";
 import { ShellContext, type KnowledgeReturnState, type Shell } from "@/app/shell";
 import { MAIN_VIEW_COMPONENTS } from "@/app/mainViews";
 import { useAndroidBack, useTransientDismissal } from "@/features/shell/systemBack";
+import { CommandPalette, OPEN_COMMAND_PALETTE_EVENT } from "@/features/shell/CommandPalette";
+import { ShortcutHelp } from "@/features/shell/ShortcutHelp";
+import { useFocusTicker } from "@/features/shell/useFocusTicker";
 
 const SIDEBAR_COLLAPSED_KEY = "course-ai-sidebar-collapsed";
 
@@ -104,6 +106,8 @@ export function Home() {
   const { t } = useTranslation();
   // 应用打开时的学习提醒（开启且今天有到期卡才发，每天至多一次）。
   useStudyReminder();
+  // 番茄钟：在任何视图下都接着倒数，到点发通知。
+  useFocusTicker();
   const theme = useTheme((s) => s.effective);
   const accent = useTheme((s) => s.accent);
   const customAccent = useTheme((s) => s.customAccent);
@@ -123,33 +127,8 @@ export function Home() {
   const toggleAssistant = useAssistantUi((s) => s.toggle);
   // 库内标题过滤（前端过滤，不落存储；切课程时清空）。
   const [videoQuery, setVideoQuery] = useState("");
-  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [listeningOpen, setListeningOpen] = useState(false);
   useEffect(() => initMarginRuntime(), []);
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        setCommandPaletteOpen((open) => !open);
-        return;
-      }
-      if (event.key === "/" && !event.metaKey && !event.ctrlKey && !event.altKey) {
-        const target = event.target as HTMLElement | null;
-        if (
-          target &&
-          (target.tagName === "INPUT" ||
-            target.tagName === "TEXTAREA" ||
-            target.isContentEditable)
-        ) {
-          return;
-        }
-        event.preventDefault();
-        setCommandPaletteOpen(true);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
   // 统一侧栏折叠状态：分视图记忆（课程库 / 工作台）。
   const [sidebarCollapsed, setSidebarCollapsed] = useState<SidebarCollapsed>(readSidebarCollapsed);
   const queue = useProcessingQueue({ selectedCourseId });
@@ -395,6 +374,7 @@ export function Home() {
   const feynmanRequest = useFeynman((state) => state.request);
   // 助手要知道「播到哪儿了」，「跳到刚才那句」这类话才落得下去。
   const playerMs = usePlayer((s) => s.currentMs);
+  const listeningPlaying = usePlayer((s) => !!selectedVideoId && s.playingVideoId === selectedVideoId);
   const assistantContext = buildAssistantContext(selectedCourseId, selectedVideo, playerMs);
   useEffect(() => {
     if (pendingSeek && pendingSeek.videoId !== selectedVideoId) {
@@ -580,6 +560,15 @@ export function Home() {
 
 
   const isWorkbenchView = !!selectedVideo && !showSettings && !showRecycleBin && !showDashboard && !queueOpen;
+  // 复用文稿面板的查询缓存；关闭精听时不额外轮询。
+  const { data: listeningSegments, isError: listeningError, isPending: listeningLoading } = useQuery({
+    ...queries.transcripts(selectedVideoId ?? ""),
+    enabled: listeningOpen && isWorkbenchView && !!selectedVideoId,
+  });
+  useEffect(() => {
+    setListeningOpen(false);
+  }, [selectedVideoId]);
+
   // 桌面：进入某个视频的工作台会话后，即便在主区叠开设置/回收站/控制台/队列整页，
   // 左侧仍保持窄工具栏（rail），不回退成首页的宽侧栏——设置只是覆盖主区，会话仍在。
   const inVideoSession = !!selectedVideo;
@@ -717,7 +706,7 @@ export function Home() {
         <AppRail
           nav={shellNav}
           onExpandSidebar={() => toggleSidebarCollapsed()}
-          onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+          onOpenCommandPalette={() => window.dispatchEvent(new Event(OPEN_COMMAND_PALETTE_EVENT))}
         />
       ) : (
         <AppSidebar
@@ -790,6 +779,8 @@ export function Home() {
           onGuide={(text) => useInlineAsk.getState().askAbout(text, null, "socratic")}
         />
       )}
+      {!isPhoneDevice && <CommandPalette nav={shellNav} onToggleSidebar={toggleSidebarCollapsed} />}
+      {!isPhoneDevice && <ShortcutHelp />}
       <TaskCompletionNotices
         isWatching={isWatchingTask}
         onOpenTask={openTask}
@@ -819,7 +810,7 @@ export function Home() {
           actions={[
             { id: "back", label: "返回课程库", en: "LIBRARY", onSelect: returnFromVideo },
             { id: "listen", label: "沉浸精听", en: "LISTENING", onSelect: () => setListeningOpen(true) },
-            { id: "cmd", label: "快捷命令", en: "COMMAND", onSelect: () => setCommandPaletteOpen(true) },
+            { id: "cmd", label: "快捷命令", en: "COMMAND", onSelect: () => window.dispatchEvent(new Event(OPEN_COMMAND_PALETTE_EVENT)) },
             { id: "ai", label: "学习助手", en: "ASSISTANT", onSelect: toggleAssistant },
             { id: "theme", label: isLightTheme ? "暗色黑板" : "浅色暖纸", en: "THEME", onSelect: toggleTheme },
             { id: "sidebar", label: sidebarIsCollapsed ? "展开侧栏" : "专注收起", en: "SIDEBAR", onSelect: toggleSidebarCollapsed },
@@ -832,27 +823,19 @@ export function Home() {
           title={selectedVideo.title}
           courseName={selectedCourse?.name ?? null}
           currentMs={playerMs}
-          lines={[]}
+          playing={listeningPlaying}
+          onTogglePlay={() => usePlayer.getState().requestPlayToggle(selectedVideo.id)}
+          lines={(listeningSegments ?? [])
+            .filter((segment) => segment.text.trim() !== "")
+            .map((segment) => ({ id: String(segment.id), start_ms: segment.start_ms, end_ms: segment.end_ms, text: segment.text }))
+            .sort((a, b) => a.start_ms - b.start_ms)}
+          loading={listeningLoading}
+          loadError={listeningError}
           onSeekMs={(ms) => usePlayer.getState().requestSeek(ms)}
           onClose={() => setListeningOpen(false)}
         />
       )}
-      <CommandPalette
-        open={commandPaletteOpen}
-        onClose={() => setCommandPaletteOpen(false)}
-        courses={courses}
-        videos={videos}
-        theme={theme}
-        onSelectCourse={(id) => selectCourse(id)}
-        onOpenVideo={(id) => openVideo(id)}
-        onToggleTheme={toggleTheme}
-        onToggleSidebar={toggleSidebarCollapsed}
-        onOpenDashboard={() => openMainView("dashboard")}
-        onToggleQueue={toggleQueue}
-        onToggleAssistant={toggleAssistant}
-        onOpenSettings={() => openMainView("settings")}
-        onOpenRecycleBin={() => openMainView("recycle")}
-      />
+
       {/* 新手引导：课程库空着、课程里还没视频、课程页有了视频、第一次进工作台，各出现一次。 */}
       <AppTours
         library={mainView === "library" && !selectedCourseId && coursesLoaded && courses.length === 0}

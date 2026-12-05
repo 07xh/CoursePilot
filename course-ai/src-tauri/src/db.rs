@@ -121,6 +121,25 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn course_appendix_and_upstream_migrations_coexist() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("test.db");
+        let db = Db::connect_and_migrate(&path).await.unwrap();
+        for table in ["assistant_skills", "transcript_revisions"] {
+            let exists: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?"
+            ).bind(table).fetch_one(&db.pool).await.unwrap();
+            assert_eq!(exists, 1, "missing {table}");
+        }
+        let count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM pragma_table_info('course_review_books') WHERE name LIKE 'appendix_%'"
+        ).fetch_one(&db.pool).await.unwrap();
+        assert_eq!(count, 4);
+        db.pool.close().await;
+        Db::connect_and_migrate(&path).await.unwrap();
+    }
+
+    #[tokio::test]
     async fn opens_database_migrated_by_a_newer_version() {
         let dir = tempdir().unwrap();
         let db_path = dir.path().join("test.db");

@@ -1,463 +1,413 @@
+import * as Dialog from "@radix-ui/react-dialog";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import {
   BookOpen,
+  Clock,
+  Keyboard,
+  NotebookPen,
   ClipboardList,
-  Command,
+  CornerDownLeft,
   LayoutDashboard,
+  Library,
   MessageSquareText,
   Moon,
-  PanelLeft,
-  Play,
+  PlayCircle,
   Search,
   Settings,
-  Sparkles,
+  SlidersHorizontal,
   Sun,
+  Timer,
   Trash2,
+  type LucideIcon,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { Course, Video } from "@/lib/types";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { useOptionalShell } from "@/app/shell";
+import { CATEGORY_META, SETTINGS_CATEGORIES } from "@/features/settings/categories";
+import { isPaletteShortcut, parseTimeQuery, rankEntries, splitHighlight, type PaletteEntry, type PaletteGroup } from "@/lib/commandPalette";
+import { ipc } from "@/lib/ipc";
+import { queries } from "@/lib/queries";
+import { formatMs } from "@/lib/time";
 import { displayTitle } from "@/lib/videoTitle";
-import { cycleGlassMode, readGlassMode, type GlassMode } from "@/lib/marginMotion";
+import type { Video } from "@/lib/types";
+import { useFocusTimer } from "@/stores/focusTimer";
+import { useStudyNav } from "@/stores/studyNav";
+import type { StudyTarget } from "@/lib/backgroundTasks";
+import type { ShellNav } from "./shellNav";
+import { SHORTCUT_HELP_EVENT } from "./ShortcutHelp";
+import { cycleGlassMode } from "@/lib/marginMotion";
 
-/**
- * Raycast 风格两栏命令面板（移植自 jiuyang5354/bilibili-margin command-palette.ts）。
- * - 快捷键：Ctrl/⌘ + K 或在非输入态按 `/` 唤出
- * - 左栏：课程与视频实时检索（命中高亮）
- * - 右栏：常用快捷命令（按使用频次自动前置）
- * - 键盘：↑↓ 切换、Tab 切换左右栏、Enter 执行、Esc 关闭
- */
+export const OPEN_COMMAND_PALETTE_EVENT = "course-ai:open-command-palette";
 
-type FilterTab = "all" | "courses" | "videos" | "commands";
-type Column = "left" | "right";
-
-interface PaletteItem {
-  id: string;
-  kind: "course" | "video" | "command";
-  title: string;
-  subtitle?: string;
-  icon: ReactNode;
-  shortcut?: string;
+type Entry = PaletteEntry & {
+  icon: LucideIcon;
   run: () => void;
-}
-
-const USAGE_KEY = "course-ai-cp-usage";
-
-function readUsage(): Record<string, number> {
-  try {
-    const raw = window.localStorage.getItem(USAGE_KEY);
-    return raw ? (JSON.parse(raw) as Record<string, number>) : {};
-  } catch {
-    return {};
-  }
-}
-
-function bumpUsage(id: string): void {
-  try {
-    const map = readUsage();
-    map[id] = (map[id] ?? 0) + 1;
-    window.localStorage.setItem(USAGE_KEY, JSON.stringify(map));
-  } catch {
-    // ignore
-  }
-}
-
-function highlightMatch(text: string, query: string): ReactNode {
-  const q = query.trim();
-  if (!q) return text;
-  const idx = text.toLowerCase().indexOf(q.toLowerCase());
-  if (idx < 0) return text;
-  return (
-    <>
-      {text.slice(0, idx)}
-      <mark>{text.slice(idx, idx + q.length)}</mark>
-      {text.slice(idx + q.length)}
-    </>
-  );
-}
-
-const GLASS_LABEL: Record<GlassMode, string> = {
-  liquid: "液态玻璃",
-  frosted: "磨砂玻璃",
-  flat: "极简平面",
+  /** 内容命中：标签是摘录，把查询词用荧光笔标出来。 */
+  highlight?: boolean;
 };
 
-export function CommandPalette({
-  open,
-  onClose,
-  courses,
-  videos,
-  theme,
-  onSelectCourse,
-  onOpenVideo,
-  onToggleTheme,
-  onToggleSidebar,
-  onOpenDashboard,
-  onToggleQueue,
-  onToggleAssistant,
-  onOpenSettings,
-  onOpenRecycleBin,
-}: {
-  open: boolean;
-  onClose: () => void;
-  courses: Course[];
-  videos: Video[];
-  theme: "light" | "dark";
-  onSelectCourse: (courseId: string) => void;
-  onOpenVideo: (videoId: string) => void;
-  onToggleTheme: () => void;
-  onToggleSidebar: () => void;
-  onOpenDashboard: () => void;
-  onToggleQueue: () => void;
-  onToggleAssistant: () => void;
-  onOpenSettings: () => void;
-  onOpenRecycleBin: () => void;
-}) {
-  const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<FilterTab>("all");
-  const [activeCol, setActiveCol] = useState<Column>("left");
-  const [leftIdx, setLeftIdx] = useState(0);
-  const [rightIdx, setRightIdx] = useState(0);
-  const [glassMode, setGlassMode] = useState<GlassMode>(() => readGlassMode());
-  const inputRef = useRef<HTMLInputElement>(null);
+/** 打字停这么久再去全文搜，免得每个键都翻一遍所有课程的文稿。 */
+const CONTENT_SEARCH_DELAY_MS = 220;
 
+const STUDY_TABS: { id: string; target: StudyTarget; i18nKey: string }[] = [
+  { id: "overview", target: { tab: "overview" }, i18nKey: "palette.tab.overview" },
+  { id: "transcript", target: { tab: "transcript" }, i18nKey: "palette.tab.transcript" },
+  { id: "notes", target: { tab: "notes" }, i18nKey: "palette.tab.notes" },
+  { id: "quiz", target: { tab: "more", moreView: "quiz" }, i18nKey: "palette.tab.quiz" },
+  { id: "slides", target: { tab: "slides" }, i18nKey: "palette.tab.slides" },
+  { id: "mindmap", target: { tab: "more", moreView: "mindmap" }, i18nKey: "palette.tab.mindmap" },
+];
+
+/**
+ * 命令面板：一个输入框找课程、视频、页面和设置分类；当前开着视频时，输入「12:30」直接跳过去。
+ * 只在桌面上用快捷键叫出来（手机没有键盘，入口已经在底栏和课程列表里）。
+ */
+export function CommandPalette({ nav, onToggleSidebar }: { nav: ShellNav; onToggleSidebar?: () => void }) {
+  const [open, setOpen] = useState(false);
   useEffect(() => {
-    if (!open) return;
-    setQuery("");
-    setFilter("all");
-    setActiveCol("left");
-    setLeftIdx(0);
-    setRightIdx(0);
-    setGlassMode(readGlassMode());
-    const id = requestAnimationFrame(() => inputRef.current?.focus());
-    return () => cancelAnimationFrame(id);
-  }, [open]);
-
-  const commands = useMemo<PaletteItem[]>(() => {
-    const usage = readUsage();
-    const list: PaletteItem[] = [
-      {
-        id: "cmd-theme",
-        kind: "command",
-        title: theme === "light" ? "切换为暗色黑板主题" : "切换为浅色暖纸主题",
-        subtitle: "外观",
-        icon: theme === "light" ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />,
-        run: () => {
-          onToggleTheme();
-          onClose();
-        },
-      },
-      {
-        id: "cmd-glass",
-        kind: "command",
-        title: `切换玻璃材质（当前：${GLASS_LABEL[glassMode]}）`,
-        subtitle: "材质",
-        icon: <Sparkles className="h-4 w-4" />,
-        run: () => {
-          const next = cycleGlassMode();
-          setGlassMode(next);
-        },
-      },
-      {
-        id: "cmd-sidebar",
-        kind: "command",
-        title: "折叠 / 展开左侧导航栏",
-        subtitle: "布局",
-        icon: <PanelLeft className="h-4 w-4" />,
-        run: () => {
-          onToggleSidebar();
-          onClose();
-        },
-      },
-      {
-        id: "cmd-assistant",
-        kind: "command",
-        title: "打开 / 收起 AI 学习助手",
-        subtitle: "助手",
-        icon: <MessageSquareText className="h-4 w-4" />,
-        run: () => {
-          onToggleAssistant();
-          onClose();
-        },
-      },
-      {
-        id: "cmd-dashboard",
-        kind: "command",
-        title: "前往学习面板与复习进度",
-        subtitle: "导航",
-        icon: <LayoutDashboard className="h-4 w-4" />,
-        run: () => {
-          onOpenDashboard();
-          onClose();
-        },
-      },
-      {
-        id: "cmd-queue",
-        kind: "command",
-        title: "查看转录与处理队列",
-        subtitle: "导航",
-        icon: <ClipboardList className="h-4 w-4" />,
-        run: () => {
-          onToggleQueue();
-          onClose();
-        },
-      },
-      {
-        id: "cmd-settings",
-        kind: "command",
-        title: "打开应用设置",
-        subtitle: "系统",
-        icon: <Settings className="h-4 w-4" />,
-        run: () => {
-          onOpenSettings();
-          onClose();
-        },
-      },
-      {
-        id: "cmd-recycle",
-        kind: "command",
-        title: "打开回收站",
-        subtitle: "系统",
-        icon: <Trash2 className="h-4 w-4" />,
-        run: () => {
-          onOpenRecycleBin();
-          onClose();
-        },
-      },
-    ];
-    return list.sort((a, b) => (usage[b.id] ?? 0) - (usage[a.id] ?? 0));
-  }, [
-    theme,
-    glassMode,
-    onToggleTheme,
-    onToggleSidebar,
-    onToggleAssistant,
-    onOpenDashboard,
-    onToggleQueue,
-    onOpenSettings,
-    onOpenRecycleBin,
-    onClose,
-  ]);
-
-  const { leftItems, rightItems } = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const matches = (text: string) => !q || text.toLowerCase().includes(q);
-
-    const courseItems: PaletteItem[] =
-      filter === "all" || filter === "courses"
-        ? courses
-            .filter((c) => matches(c.name))
-            .slice(0, 12)
-            .map((course) => ({
-              id: `course-${course.id}`,
-              kind: "course",
-              title: course.name,
-              subtitle: "课程",
-              icon: <BookOpen className="h-4 w-4" />,
-              run: () => {
-                onSelectCourse(course.id);
-                onClose();
-              },
-            }))
-        : [];
-
-    const videoItems: PaletteItem[] =
-      filter === "all" || filter === "videos"
-        ? videos
-            .filter((v) => matches(displayTitle(v.title)))
-            .slice(0, 16)
-            .map((video) => ({
-              id: `video-${video.id}`,
-              kind: "video",
-              title: displayTitle(video.title),
-              subtitle: "视频",
-              icon: <Play className="h-4 w-4" />,
-              run: () => {
-                onOpenVideo(video.id);
-                onClose();
-              },
-            }))
-        : [];
-
-    const filteredCommands = commands.filter(
-      (cmd) => matches(cmd.title) || (cmd.subtitle && matches(cmd.subtitle)),
-    );
-
-    if (filter === "commands") {
-      return { leftItems: filteredCommands, rightItems: filteredCommands };
-    }
-    return {
-      leftItems: [...courseItems, ...videoItems],
-      rightItems: filteredCommands,
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const slash = event.key === "/" && !event.metaKey && !event.ctrlKey && !event.altKey && !target?.closest?.("input, textarea, select, [contenteditable=true]");
+      if (!isPaletteShortcut(event) && !slash) return;
+      event.preventDefault();
+      setOpen((value) => !value);
     };
-  }, [query, filter, courses, videos, commands, onSelectCourse, onOpenVideo, onClose]);
+    window.addEventListener("keydown", onKey);
+    const onOpen = () => setOpen(true);
+    window.addEventListener(OPEN_COMMAND_PALETTE_EVENT, onOpen);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener(OPEN_COMMAND_PALETTE_EVENT, onOpen);
+    };
+  }, []);
+  if (!open) return null;
+  return <PaletteDialog nav={nav} onToggleSidebar={onToggleSidebar} onClose={() => setOpen(false)} />;
+}
 
+function PaletteDialog({ nav, onClose, onToggleSidebar }: { nav: ShellNav; onClose: () => void; onToggleSidebar?: () => void }) {
+  const { t } = useTranslation();
+  const shell = useOptionalShell();
+  const [query, setQuery] = useState("");
+  const [active, setActive] = useState(0);
+  const listId = useId();
+  const listRef = useRef<HTMLDivElement>(null);
+  const { data: courses = [] } = useQuery(queries.courses());
+  const videoLists = useQueries({
+    queries: courses.map((course) => queries.videos(course.id)),
+  });
+  const focusRunning = useFocusTimer((s) => s.phase !== "idle");
+  // 全文搜索（所有课程的笔记和文稿）：两个字以上、停下打字一会儿再搜。
+  const [contentQuery, setContentQuery] = useState("");
   useEffect(() => {
-    setLeftIdx(0);
-    setRightIdx(0);
-  }, [query, filter]);
+    const trimmed = query.trim();
+    const timer = window.setTimeout(
+      () => setContentQuery(trimmed.length >= 2 && parseTimeQuery(trimmed) == null ? trimmed : ""),
+      CONTENT_SEARCH_DELAY_MS,
+    );
+    return () => window.clearTimeout(timer);
+  }, [query]);
+  const { data: contentHits = [], isFetching: contentSearching } = useQuery({
+    queryKey: ["palette-content-search", contentQuery],
+    queryFn: () => ipc.folders.searchAll(contentQuery),
+    enabled: contentQuery.length >= 2,
+    staleTime: 30_000,
+  });
 
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        onClose();
-        return;
-      }
-      if (e.key === "Tab") {
-        e.preventDefault();
-        setActiveCol((c) => (c === "left" ? "right" : "left"));
-        return;
-      }
-      const list = activeCol === "left" ? leftItems : rightItems;
-      const idx = activeCol === "left" ? leftIdx : rightIdx;
-      const setIdx = activeCol === "left" ? setLeftIdx : setRightIdx;
+  const run = useCallback(
+    (action: () => void) => {
+      onClose();
+      // 先让对话框收起、焦点还回去，再导航：否则 Radix 还焦点会把刚打开的页面的焦点抢走。
+      window.setTimeout(action, 0);
+    },
+    [onClose],
+  );
 
-      if (e.key === "ArrowDown") {
-        e.preventDefault();
-        if (list.length > 0) setIdx((idx + 1) % list.length);
-      } else if (e.key === "ArrowUp") {
-        e.preventDefault();
-        if (list.length > 0) setIdx((idx - 1 + list.length) % list.length);
-      } else if (e.key === "Enter") {
-        e.preventDefault();
-        const chosen = list[idx];
-        if (chosen) {
-          if (chosen.kind === "command") bumpUsage(chosen.id);
-          chosen.run();
+  const entries = useMemo<Entry[]>(() => {
+    const out: Entry[] = [];
+    const video = shell?.selectedVideo;
+    const timeMs = parseTimeQuery(query);
+    if (video && timeMs != null) {
+      out.push({
+        id: "time",
+        group: "time",
+        icon: Clock,
+        label: t("palette.jumpTo", { time: formatMs(timeMs) }),
+        detail: displayTitle(video.title),
+        keywords: [query],
+        run: () => shell.openVideoAt(video.id, timeMs),
+      });
+    }
+    const page = (id: string, icon: LucideIcon, label: string, action: () => void, keywords: string[] = []) =>
+      out.push({ id: `page:${id}`, group: "page", icon, label, keywords, run: action });
+    if (video) {
+      for (const tab of STUDY_TABS) {
+        page(`tab-${tab.id}`, BookOpen, t(tab.i18nKey), () => {
+          useStudyNav.getState().open(video.id, tab.target);
+          shell?.videoReturn?.onReturn();
+        }, [t("palette.tab.prefix")]);
+      }
+    }
+    page("library", Library, t("palette.page.library"), nav.onGoLibraryHome, ["home", "library"]);
+    page("dashboard", LayoutDashboard, t("palette.page.dashboard"), nav.onOpenDashboard, ["dashboard", "study", "review"]);
+    page("queue", ClipboardList, t("palette.page.queue"), () => {
+      if (!nav.queueOpen) nav.onToggleQueue();
+    }, ["queue"]);
+    page("assistant", MessageSquareText, t("palette.page.assistant"), nav.onToggleAssistant, ["assistant", "ai", "chat"]);
+    page(
+      "theme",
+      nav.theme === "dark" ? Sun : Moon,
+      nav.theme === "dark" ? t("palette.page.themeLight") : t("palette.page.themeDark"),
+      nav.onToggleTheme,
+      ["theme", "dark", "light"],
+    );
+    page(
+      "focus",
+      Timer,
+      focusRunning ? t("palette.page.focusStop") : t("palette.page.focusStart"),
+      () => {
+        const timer = useFocusTimer.getState();
+        if (focusRunning) timer.stop();
+        else timer.start();
+      },
+      ["pomodoro", "focus", "番茄"],
+    );
+    page("shortcuts", Keyboard, t("palette.page.shortcuts"), () => {
+      window.dispatchEvent(new Event(SHORTCUT_HELP_EVENT));
+    }, ["keyboard", "shortcuts", "hotkeys", "?"]);
+    page("glass", SlidersHorizontal, "切换玻璃材质", () => { cycleGlassMode(); }, ["glass", "材质"]);
+    if (onToggleSidebar) page("sidebar", Library, "切换侧栏", onToggleSidebar, ["sidebar", "侧栏"]);
+    page("recycle", Trash2, t("palette.page.recycle"), nav.onOpenRecycleBin, ["trash"]);
+    page("settings", Settings, t("palette.page.settings"), nav.onOpenSettings, ["settings", "preferences"]);
+
+    courses.forEach((course) => {
+      out.push({
+        id: `course:${course.id}`,
+        group: "course",
+        icon: Library,
+        label: course.name,
+        detail: t("palette.videoCount", { count: course.video_count }),
+        run: () => shell?.selectCourse(course.id),
+      });
+    });
+
+    // 当前课程的视频排在前面：空查询时看到的就是手边这门课。
+    const currentCourseId = shell?.selectedCourse?.id ?? video?.course_id ?? null;
+    const lists = courses.map((course, index) => ({ course, videos: videoLists[index]?.data ?? [] }));
+    lists.sort((a, b) => Number(b.course.id === currentCourseId) - Number(a.course.id === currentCourseId));
+    for (const { course, videos } of lists) {
+      for (const item of videos as Video[]) {
+        out.push({
+          id: `video:${item.id}`,
+          group: "video",
+          icon: PlayCircle,
+          label: displayTitle(item.title),
+          detail: course.name,
+          run: () => shell?.openQueuedVideo(item),
+        });
+      }
+    }
+
+    // 内容命中：文稿每处一条（点了跳到那一秒），笔记一条（打开那讲的笔记）。
+    if (contentQuery && query.trim() === contentQuery) {
+      for (const hit of contentHits) {
+        // 时间和「笔记」放最前：细节太长被截断时，截掉的是课程名，不是要跳去的那一秒。
+        const where = `${displayTitle(hit.title)} · ${hit.course_name}`;
+        for (const line of hit.transcript_hits.slice(0, 2)) {
+          out.push({
+            id: `content:${hit.video_id}:t${line.start_ms}`,
+            group: "content",
+            icon: Clock,
+            label: line.snippet,
+            detail: `${formatMs(line.start_ms)} · ${where}`,
+            keywords: [contentQuery],
+            highlight: true,
+            run: () => shell?.openVideoAt(hit.video_id, Math.max(0, line.start_ms - 1500)),
+          });
+        }
+        if (hit.note_snippet) {
+          out.push({
+            id: `content:${hit.video_id}:note`,
+            group: "content",
+            icon: NotebookPen,
+            label: hit.note_snippet,
+            detail: `${t("palette.inNotes")} · ${where}`,
+            keywords: [contentQuery],
+            highlight: true,
+            run: () => {
+              useStudyNav.getState().open(hit.video_id, { tab: "notes" });
+              const target = videoLists
+                .flatMap((list) => (list.data ?? []) as Video[])
+                .find((item) => item.id === hit.video_id);
+              if (target) shell?.openQueuedVideo(target);
+            },
+          });
         }
       }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, activeCol, leftItems, rightItems, leftIdx, rightIdx, onClose]);
+    }
 
-  if (!open) return null;
+    for (const category of SETTINGS_CATEGORIES) {
+      out.push({
+        id: `setting:${category}`,
+        group: "setting",
+        icon: SlidersHorizontal,
+        label: t(CATEGORY_META[category].i18nKey),
+        detail: t("palette.page.settings"),
+        keywords: [category],
+        run: () => shell?.openSettingsCategory(category),
+      });
+    }
+    return out;
+  }, [courses, videoLists, nav, query, shell, t, focusRunning, contentHits, contentQuery, onToggleSidebar]);
 
-  const chips: { key: FilterTab; label: string }[] = [
-    { key: "all", label: "全部" },
-    { key: "courses", label: "课程" },
-    { key: "videos", label: "视频" },
-    { key: "commands", label: "命令" },
-  ];
+  const results = useMemo(() => rankEntries(entries, query, query ? 8 : 5), [entries, query]);
+  useEffect(() => setActive(0), [query]);
+  const safeActive = Math.min(active, Math.max(0, results.length - 1));
 
+  useEffect(() => {
+    listRef.current
+      ?.querySelector<HTMLElement>(`[data-index="${safeActive}"]`)
+      ?.scrollIntoView({ block: "nearest" });
+  }, [safeActive]);
+
+  const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setActive((safeActive + 1) % Math.max(1, results.length));
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setActive((safeActive - 1 + results.length) % Math.max(1, results.length));
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      const entry = results[safeActive];
+      if (entry) run(entry.run);
+    }
+  };
+
+  let lastGroup: PaletteGroup | null = null;
   return (
-    <div
-      className="ca-cp"
-      role="dialog"
-      aria-modal="true"
-      aria-label="快捷命令面板"
-    >
-      <div className="ca-cp-scrim" onClick={onClose} />
-      <div className="ca-cp-panel">
-        <div className="ca-cp-input-row">
-          <Search className="h-[18px] w-[18px] flex-none" />
-          <input
-            ref={inputRef}
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="搜索课程、视频或输入快捷命令…"
-            aria-label="搜索课程、视频或命令"
-          />
-          <kbd>ESC</kbd>
-        </div>
-
-        <div className="ca-cp-chips" role="tablist" aria-label="过滤分类">
-          {chips.map((c) => (
-            <button
-              key={c.key}
-              type="button"
-              role="tab"
-              aria-selected={filter === c.key}
-              className="ca-cp-chip"
-              onClick={() => setFilter(c.key)}
+    <Dialog.Root open onOpenChange={(next) => !next && onClose()}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="ca-dialog-overlay fixed inset-0 z-[60] flex items-start justify-center bg-[rgb(13_16_15/0.32)] px-4 pt-[12vh]">
+          <Dialog.Content
+            aria-modal="true"
+            aria-describedby={undefined}
+            data-testid="command-palette"
+            className="ca-palette flex max-h-[min(560px,76vh)] w-full max-w-[560px] flex-col overflow-hidden rounded-xl bg-[var(--surface-panel)] text-[var(--text-normal)] shadow-[var(--shadow-pop)]"
+          >
+            <Dialog.Title className="sr-only">{t("palette.title")}</Dialog.Title>
+            <div className="flex items-center gap-2 border-b border-[var(--border-faint)] px-4">
+              <Search className="h-4 w-4 flex-none text-[var(--text-muted)]" aria-hidden="true" />
+              <input
+                autoFocus
+                role="combobox"
+                aria-expanded="true"
+                aria-controls={listId}
+                aria-activedescendant={results[safeActive] ? `${listId}-${safeActive}` : undefined}
+                aria-label={t("palette.title")}
+                placeholder={
+                  shell?.selectedVideo ? t("palette.placeholderVideo") : t("palette.placeholder")
+                }
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                onKeyDown={onKeyDown}
+                className="h-12 min-w-0 flex-1 bg-transparent font-[family-name:var(--font-app)] text-[15px] text-[var(--text-strong)] outline-none placeholder:text-[var(--text-faint)]"
+              />
+              <kbd className="ca-kbd">Esc</kbd>
+            </div>
+            <div
+              ref={listRef}
+              id={listId}
+              role="listbox"
+              aria-label={t("palette.results")}
+              className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5"
             >
-              {c.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="ca-cp-body">
-          <div className="ca-cp-list" role="listbox" aria-label="课程与视频">
-            <div className="ca-cp-group-title">
-              <span>{filter === "commands" ? "快捷命令" : "课程与视频"}</span>
-              <span>{leftItems.length}</span>
+              {results.length === 0 && contentSearching && (
+                <p className="px-3 py-6 text-center text-[13px] text-[var(--text-muted)]">
+                  {t("palette.searching")}
+                </p>
+              )}
+              {results.length === 0 && !contentSearching && (
+                <p className="px-3 py-6 text-center text-[13px] text-[var(--text-muted)]">
+                  {t("palette.empty")}
+                </p>
+              )}
+              {results.map((entry, index) => {
+                const header = entry.group !== lastGroup;
+                lastGroup = entry.group;
+                const Icon = entry.icon;
+                const selected = index === safeActive;
+                return (
+                  <div key={entry.id}>
+                    {header && (
+                      <div
+                        role="presentation"
+                        className="px-2.5 pb-1 pt-2.5 font-[family-name:var(--font-display)] text-[12px] font-medium text-[var(--text-muted)]"
+                      >
+                        {t(`palette.group.${entry.group}`)}
+                      </div>
+                    )}
+                    <div
+                      id={`${listId}-${index}`}
+                      role="option"
+                      aria-selected={selected}
+                      data-index={index}
+                      onPointerMove={() => setActive(index)}
+                      onClick={() => run(entry.run)}
+                      className={`flex min-h-9 cursor-pointer items-center gap-2.5 rounded-[var(--r-xs)] px-2.5 py-1.5 text-[13px] ${
+                        selected
+                          ? "bg-[var(--surface-card-active)] text-[var(--text-strong)]"
+                          : "text-[var(--text-normal)]"
+                      }`}
+                    >
+                      <Icon
+                        aria-hidden="true"
+                        className={`h-4 w-4 flex-none ${entry.group === "time" ? "text-[var(--accent-text)]" : "text-[var(--text-muted)]"}`}
+                      />
+                      <span className="min-w-0 truncate">
+                        {entry.highlight
+                          ? splitHighlight(entry.label, query).map((part, i) =>
+                              part.hit ? (
+                                <mark key={i} className="rounded-[2px] bg-[var(--marker)] text-inherit">
+                                  {part.text}
+                                </mark>
+                              ) : (
+                                <span key={i}>{part.text}</span>
+                              ),
+                            )
+                          : entry.label}
+                      </span>
+                      {entry.detail && (
+                        <span className="ml-auto min-w-0 flex-none truncate pl-3 text-[12px] text-[var(--text-faint)] max-w-[40%]">
+                          {entry.detail}
+                        </span>
+                      )}
+                      {selected && (
+                        <CornerDownLeft
+                          aria-hidden="true"
+                          className={`h-3.5 w-3.5 flex-none text-[var(--text-faint)] ${entry.detail ? "" : "ml-auto"}`}
+                        />
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
-            {leftItems.length === 0 ? (
-              <div className="ca-cp-empty">
-                <Command className="h-5 w-5 opacity-50" />
-                <span>没有匹配的内容，试试按 Tab 切换右侧命令</span>
-              </div>
-            ) : (
-              leftItems.map((item, i) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  role="option"
-                  aria-selected={activeCol === "left" && leftIdx === i}
-                  className="ca-cp-item"
-                  onMouseEnter={() => {
-                    setActiveCol("left");
-                    setLeftIdx(i);
-                  }}
-                  onClick={() => {
-                    if (item.kind === "command") bumpUsage(item.id);
-                    item.run();
-                  }}
-                >
-                  <span className="ca-cp-ic">{item.icon}</span>
-                  <span className="ca-cp-title">{highlightMatch(item.title, query)}</span>
-                  {item.subtitle && <span className="ca-cp-sub">{item.subtitle}</span>}
-                </button>
-              ))
-            )}
-          </div>
-
-          <div className="ca-cp-side" role="listbox" aria-label="快捷命令">
-            <div className="ca-cp-group-title">
-              <span>常用命令</span>
-              <span>{rightItems.length}</span>
+            <div className="flex items-center gap-3 border-t border-[var(--border-faint)] px-4 py-2 text-[12px] text-[var(--text-faint)]">
+              <span className="flex items-center gap-1">
+                <kbd className="ca-kbd">↑</kbd>
+                <kbd className="ca-kbd">↓</kbd>
+                {t("palette.hintMove")}
+              </span>
+              <span className="flex items-center gap-1">
+                <kbd className="ca-kbd">↵</kbd>
+                {t("palette.hintOpen")}
+              </span>
+              {shell?.selectedVideo && <span className="ml-auto">{t("palette.hintTime")}</span>}
             </div>
-            {rightItems.map((item, i) => (
-              <button
-                key={item.id}
-                type="button"
-                role="option"
-                aria-selected={activeCol === "right" && rightIdx === i}
-                className="ca-cp-item"
-                onMouseEnter={() => {
-                  setActiveCol("right");
-                  setRightIdx(i);
-                }}
-                onClick={() => {
-                  bumpUsage(item.id);
-                  item.run();
-                }}
-              >
-                <span className="ca-cp-ic">{item.icon}</span>
-                <span className="ca-cp-title">{highlightMatch(item.title, query)}</span>
-                {item.subtitle && <span className="ca-cp-sub">{item.subtitle}</span>}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="ca-cp-foot">
-          <div className="ca-cp-hints">
-            <span className="ca-cp-hint">
-              <kbd>↑</kbd>
-              <kbd>↓</kbd> 选择
-            </span>
-            <span className="ca-cp-hint">
-              <kbd>Tab</kbd> 切栏
-            </span>
-            <span className="ca-cp-hint">
-              <kbd>↵</kbd> 执行
-            </span>
-          </div>
-          <span>MARGIN Command</span>
-        </div>
-      </div>
-    </div>
+          </Dialog.Content>
+        </Dialog.Overlay>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }

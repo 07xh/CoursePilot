@@ -361,13 +361,31 @@ export interface ReviewBook {
   title: string | null;
   generated_at: number | null;
   chapters: ReviewChapter[];
+  appendix?: ReviewAppendix | null;
+  appendix_stale?: boolean;
+  appendix_generated_at?: number | null;
+  appendix_error?: string | null;
   /** 笔记小节有增减（加了视频等）：要重排目录才能把新内容放进来。 */
   outline_stale: boolean;
   videos_with_notes: number;
   videos_without_notes: string[];
 }
 
-export type ReviewProgress = { stage: "outline" } | { stage: "chapters"; done: number; total: number };
+export interface ReviewRound { name: string; goal: string; duration: string }
+export interface ReviewFormula { name: string; latex: string; scene: string; chapter: string }
+export interface ReviewGlossary { term: string; definition: string; chapter: string }
+export interface ReviewFlashCard { front: string; back: string; chapter: string }
+export interface ReviewAppendix {
+  overview: string;
+  usage_guide: ReviewRound[];
+  formula_sheet: ReviewFormula[];
+  glossary: ReviewGlossary[];
+  flash_cards: ReviewFlashCard[];
+}
+export type ReviewProgress =
+  | { stage: "outline" }
+  | { stage: "chapters"; done: number; total: number }
+  | { stage: "appendix" };
 
 export interface ReviewOutcome {
   written: number;
@@ -508,9 +526,14 @@ export type SemanticStatus = {
   indexed: number;
   total: number;
   progress: SemanticIndexProgress;
+  /** 重排用的配置和模型名；没设置为 null。 */
+  rerankProfile: string | null;
+  rerankModel: string | null;
 };
 
 export type SemanticTest = { dimensions: number; millis: number };
+
+export type RerankTest = { millis: number; rankedCorrectly: boolean };
 
 /** 设置 → 多设备同步：网盘上看到的另一台设备。 */
 export type RemoteSyncDevice = {
@@ -662,3 +685,21 @@ export interface ConceptMastery {
   reviewed: number;
   retention: number | null;
 }
+
+/** 超星 / 学习通里的一门课。 */
+export type ChaoxingCourse = {
+  courseId: string;
+  clazzId: string;
+  cpi: string;
+  title: string;
+  teacher: string;
+};
+
+/** 超星课程里的一个视频；`url` 直接交给下载队列。 */
+export type ChaoxingVideo = {
+  url: string;
+  objectId: string;
+  title: string;
+  /** 所在章的名字；拿不到时为空。 */
+  chapter: string;
+};

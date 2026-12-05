@@ -91,6 +91,28 @@ function renderRemotePlayer(onReconnect: () => void) {
   );
 }
 
+describe("VideoPlayer 精听控制", () => {
+  it("只响应本视频的播放切换请求，并同步真实媒体状态", async () => {
+    const view = renderPlayer();
+    const video = document.querySelector("video")!;
+    const play = vi.spyOn(video, "play").mockResolvedValue(undefined);
+    const pause = vi.spyOn(video, "pause").mockImplementation(() => undefined);
+    Object.defineProperty(video, "paused", { configurable: true, value: true });
+    act(() => usePlayer.getState().requestPlayToggle("another-video"));
+    expect(play).not.toHaveBeenCalled();
+    act(() => usePlayer.getState().requestPlayToggle("video-1"));
+    expect(play).toHaveBeenCalledTimes(1);
+    fireEvent.play(video);
+    expect(usePlayer.getState().playingVideoId).toBe("video-1");
+    Object.defineProperty(video, "paused", { configurable: true, value: false });
+    act(() => usePlayer.getState().requestPlayToggle("video-1"));
+    expect(pause).toHaveBeenCalledTimes(1);
+    fireEvent.pause(video);
+    expect(usePlayer.getState().playingVideoId).toBeNull();
+    view.unmount();
+  });
+});
+
 describe("VideoPlayer 边看边传", () => {
   const streamProblem = () =>
     ipc.lanShare.streamProblem as unknown as { mockResolvedValue: (v: string | null) => void };
