@@ -50,14 +50,24 @@ pub async fn log_watch(db: &Db, video_id: &str, watched_ms: i64) -> AppResult<()
         .bind(video_id)
         .fetch_optional(&db.pool)
         .await?;
-    let ts = chrono::Utc::now().timestamp_millis();
+    let now = chrono::Utc::now().timestamp_millis();
+    // 续学入口依赖这些时间戳判断最近活动。毫秒时钟仍可能在快速切换视频时撞值，
+    // 因此用两张学习活动表的全局最大值 + 1 保证每次写入严格递增。
     sqlx::query(
         "INSERT INTO study_events(kind,course_id,video_id,ts,duration_ms,meta_json,event_id)
-         VALUES ('watch',?,?,?,?,'{}',?)",
+         VALUES (
+           'watch',?,?,MAX(
+             ?,
+             COALESCE((SELECT MAX(ts)+1 FROM study_events), ?),
+             COALESCE((SELECT MAX(updated_at)+1 FROM video_progress), ?)
+           ),?,'{}',?
+         )",
     )
     .bind(&course_id)
     .bind(video_id)
-    .bind(ts)
+    .bind(now)
+    .bind(now)
+    .bind(now)
     .bind(watched_ms)
     .bind(uuid::Uuid::new_v4().to_string())
     .execute(&db.pool)
@@ -250,9 +260,16 @@ pub async fn save_video_progress(
     position_ms: i64,
     duration_ms: Option<i64>,
 ) -> AppResult<()> {
+    let now = chrono::Utc::now().timestamp_millis();
     sqlx::query(
         "INSERT INTO video_progress(video_id,position_ms,duration_ms,updated_at)
-         VALUES (?,?,?,?)
+         VALUES (
+           ?,?,?,MAX(
+             ?,
+             COALESCE((SELECT MAX(ts)+1 FROM study_events), ?),
+             COALESCE((SELECT MAX(updated_at)+1 FROM video_progress), ?)
+           )
+         )
          ON CONFLICT(video_id) DO UPDATE SET
            position_ms=excluded.position_ms,
            duration_ms=COALESCE(excluded.duration_ms, video_progress.duration_ms),
@@ -261,7 +278,9 @@ pub async fn save_video_progress(
     .bind(video_id)
     .bind(position_ms.max(0))
     .bind(duration_ms.filter(|ms| *ms > 0))
-    .bind(chrono::Utc::now().timestamp_millis())
+    .bind(now)
+    .bind(now)
+    .bind(now)
     .execute(&db.pool)
     .await?;
     Ok(())
@@ -642,6 +661,50 @@ mod tests {
         assert!(continue_rows(&db).await.unwrap().is_empty());
         assert!(video_progress(&db).await.unwrap().is_empty());
         assert!(course_video_ids(&db).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn learning_activity_timestamps_are_strictly_monotonic_across_tables() {
+        let db = fresh_db().await;
+        let course = create_course(&db, "c".into(), "/tmp/c".into()).await.unwrap();
+        let first = seed_video(&db, &course.id).await;
+        let second = seed_video_titled(&db, &course.id, "第二讲").await;
+
+        save_video_progress(&db, &first, 100, Some(1000)).await.unwrap();
+        let first_ts: i64 = sqlx::query_scalar(
+            "SELECT updated_at FROM video_progress WHERE video_id=?",
+        )
+        .bind(&first)
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+
+        save_video_progress(&db, &second, 200, Some(1000)).await.unwrap();
+        let second_ts: i64 = sqlx::query_scalar(
+            "SELECT updated_at FROM video_progress WHERE video_id=?",
+        )
+        .bind(&second)
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+        assert!(second_ts > first_ts, "跨视频进度写入必须严格递增");
+
+        log_watch(&db, &first, 500).await.unwrap();
+        let watch_ts: i64 = sqlx::query_scalar("SELECT MAX(ts) FROM study_events")
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+        assert!(watch_ts > second_ts, "观看事件必须晚于之前的进度写入");
+
+        save_video_progress(&db, &first, 300, None).await.unwrap();
+        let final_ts: i64 = sqlx::query_scalar(
+            "SELECT updated_at FROM video_progress WHERE video_id=?",
+        )
+        .bind(&first)
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+        assert!(final_ts > watch_ts, "后续进度写入必须晚于观看事件");
     }
 
     #[tokio::test]
