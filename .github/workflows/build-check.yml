@@ -23,7 +23,8 @@ permissions:
 
 concurrency:
   group: build-check-${{ github.ref }}
-  cancel-in-progress: true
+  # Do not discard the only Rust/platform validation when a newer commit arrives.
+  cancel-in-progress: false
 
 env:
   PNPM_VERSION: 10.34.1
@@ -51,6 +52,50 @@ jobs:
       - run: pnpm exec tsc --noEmit -p .
       - run: pnpm lint
       - run: pnpm test
+
+  rust-linux:
+    name: Rust (Linux fmt + unit tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Tauri Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential curl wget file \
+            libssl-dev libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev libxdo-dev libwebkit2gtk-4.1-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: course-ai/src-tauri
+      - name: Check formatting of changed Rust files
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          BASE_SHA: ${{ github.event.before }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ -n "${BASE_REF}" ]; then
+            git fetch --no-tags --depth=1 origin "${BASE_REF}"
+            diff_base="origin/${BASE_REF}"
+          elif [ -n "${BASE_SHA}" ] && [ "${BASE_SHA}" != "0000000000000000000000000000000000000000" ]; then
+            git fetch --no-tags --depth=1 origin "${BASE_SHA}"
+            diff_base="${BASE_SHA}"
+          else
+            echo "No comparison base is available for ${EVENT_NAME}; Rust tests still run independently."
+            exit 0
+          fi
+          mapfile -t rust_files < <(git diff --name-only "${diff_base}" HEAD -- 'course-ai/src-tauri/*.rs' 'course-ai/src-tauri/**/*.rs')
+          if [ "${#rust_files[@]}" -eq 0 ]; then
+            echo "No Rust source files changed."
+          else
+            rustfmt --check --edition 2021 "${rust_files[@]}"
+          fi
+      - name: Run Rust library tests
+        if: always()
+        working-directory: course-ai/src-tauri
+        run: cargo test --lib
 
   windows:
     name: Windows (unsigned installer)
