@@ -12,7 +12,7 @@ import {
   Share2,
 } from "lucide-react";
 import { ipc, type DueCard } from "@/lib/ipc";
-import { isWatchedThrough, readPlaybackProgress, usePlaybackRevision } from "@/lib/playback";
+import { isWatchedThrough, resolvePlaybackProgress, usePlaybackRevision } from "@/lib/playback";
 import { formatCountdown } from "@/lib/time";
 import { displayTitle } from "@/lib/videoTitle";
 import { ErrorNote } from "@/ui/ErrorNote";
@@ -332,6 +332,10 @@ export function Dashboard({
     () => progressRowsQuery.data ?? [],
     [progressRowsQuery.data],
   );
+  const progressByVideo = useMemo(
+    () => new Map(progressRows.map((row) => [row.video_id, row])),
+    [progressRows],
+  );
 
   const courseStatsQueries = [
     courseTotalsQuery,
@@ -535,7 +539,10 @@ export function Dashboard({
               </div>
               <ul className={FLAT_LIST}>
                 {continueRows.map((row) => {
-                  const { positionSec, ratio } = readPlaybackProgress(row.video_id);
+                  const { positionSec, ratio } = resolvePlaybackProgress(
+                    row.video_id,
+                    progressByVideo.get(row.video_id),
+                  );
                   return (
                     <li key={row.course_id}>
                       <button
